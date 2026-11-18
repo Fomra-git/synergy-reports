@@ -6,6 +6,7 @@ import ExcelJS from 'exceljs';
 import { chartConfigToImageBuffer } from '../utils/chartToImage';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
+import { buildDoctorEngagementWorkbook } from '../utils/doctorEngagement';
 
 import {
   Upload,
@@ -1876,6 +1877,18 @@ export default function MultiMasterReport() {
       for (const template of targetTemplates) {
         try {
           setStatus(`Generating ${template.name || 'Untitled'}...`);
+          if (template.type === 'doctor_engagement') {
+            // All uploaded master files are already merged into masterData; every month found is reported
+            const { buffer: deBuffer, report: deRep } = await buildDoctorEngagementWorkbook(masterData, template);
+            if (deRep.doctors.length === 0) {
+              templateErrors.push(`${template.name || 'Doctor Engagement'}: no appointments found. Check the column mapping and filters in the template.`);
+            }
+            const deFileName = `${String(template.name || 'DoctorEngagement').replace(/[^a-zA-Z0-9]/g, '_')}_${deRep.usedMonth || new Date().toISOString().slice(0, 7)}.xlsx`;
+            const deMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+            if (isSingle) saveAs(new Blob([deBuffer], { type: deMime }), deFileName);
+            else zip.file(deFileName, deBuffer);
+            continue;
+          }
           if (template.type === 'fitness_scoreboard') {
             const fsBuffer   = await generateFitnessScoreboardReport(template);
             const fsFileName = `${(template.name || 'FitnessScoreboard').replace(/[^a-zA-Z0-9]/g, '_')}_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.xlsx`;
@@ -2841,7 +2854,9 @@ export default function MultiMasterReport() {
                     <div style={{ flex: 1 }}>
                        <p style={{ fontWeight: '600' }}>{template.name}</p>
                        <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                         {template.type === 'pivot' 
+                         {template.type === 'doctor_engagement'
+                           ? 'Daily doctor engagement (one table per doctor, Sundays excluded)'
+                           : template.type === 'pivot' 
                            ? `${(template.pivotColumns?.length || template.valueFields?.length || 0)} Pivot Columns` 
                            : `${(template.mappings?.length || 0)} Column Mappings`
                          }

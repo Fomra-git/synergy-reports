@@ -19,6 +19,7 @@ const ScoreboardDesigner = lazy(() => import('./pages/ScoreboardDesigner'));
 const MultiTableDesigner = lazy(() => import('./pages/MultiTableDesigner'));
 const FitnessScoreboardDesigner = lazy(() => import('./pages/FitnessScoreboardDesigner'));
 const ConsultationScheduleDesigner = lazy(() => import('./pages/ConsultationScheduleDesigner'));
+const DoctorEngagementDesigner = lazy(() => import('./pages/DoctorEngagementDesigner'));
 const ViewReport = lazy(() => import('./pages/ViewReport'));
 
 // Components
@@ -78,6 +79,11 @@ function App() {
             <Route path="consultation-schedule-designer" element={
               <AdminRoute>
                 <ConsultationScheduleDesigner />
+              </AdminRoute>
+            } />
+            <Route path="doctor-engagement-designer" element={
+              <AdminRoute>
+                <DoctorEngagementDesigner />
               </AdminRoute>
             } />
           </Route>

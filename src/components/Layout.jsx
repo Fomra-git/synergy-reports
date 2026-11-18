@@ -17,6 +17,7 @@ import {
   Eye,
   Activity,
   Stethoscope,
+  Timer,
   Files,
   MessageCircleQuestion
 } from 'lucide-react';
@@ -114,6 +115,10 @@ export default function Layout() {
               <NavLink to="/consultation-schedule-designer" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                 <Stethoscope size={20} />
                 Doctor Schedule
+              </NavLink>
+              <NavLink to="/doctor-engagement-designer" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+                <Timer size={20} />
+                Doctor Engagement
               </NavLink>
             </>
           )}

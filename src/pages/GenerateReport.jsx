@@ -24,6 +24,7 @@ import {
   AlignLeft
 } from 'lucide-react';
 import { getSecondaryFiles, mergeMultiFileData } from '../utils/multiFileMerge';
+import { getEngagementOptions, buildDoctorEngagementWorkbook } from '../utils/doctorEngagement';
 import { getConsultationOptions, buildConsultationScheduleWorkbook, formatMonthKey } from '../utils/consultationSchedule';
 
 export default function GenerateReport() {
@@ -166,7 +167,7 @@ export default function GenerateReport() {
     );
 
   // Load the uploaded file's rows only when a Doctor Schedule template is on screen (needed for the doctor dropdown)
-  const hasCsTemplate = filteredTemplates.some(t => t.type === 'consultation_schedule');
+  const hasCsTemplate = filteredTemplates.some(t => t.type === 'consultation_schedule' || t.type === 'doctor_engagement');
   useEffect(() => {
     let cancelled = false;
     setCsSel({});
@@ -181,6 +182,12 @@ export default function GenerateReport() {
   const csOptions = useMemo(() => {
     const out = {};
     templates.filter(t => t.type === 'consultation_schedule').forEach(t => { out[t.id] = getConsultationOptions(csRows, t); });
+    return out;
+  }, [csRows, templates]);
+
+  const deOptions = useMemo(() => {
+    const out = {};
+    templates.filter(t => t.type === 'doctor_engagement').forEach(t => { out[t.id] = getEngagementOptions(csRows, t); });
     return out;
   }, [csRows, templates]);
 
@@ -1952,6 +1959,19 @@ export default function GenerateReport() {
       for (const template of targetTemplates) {
         try {
           setStatus(`Generating ${template.name || 'Untitled'}...`);
+          if (template.type === 'doctor_engagement') {
+            const dePick = csSel[template.id] || {};
+            const { buffer: deBuffer, report: deRep } = await buildDoctorEngagementWorkbook(masterData, template, dePick.month === '__all__' ? '' : dePick.month, dePick.month === '__all__');
+            if (deRep.doctors.length === 0) {
+              templateErrors.push(`${template.name || 'Doctor Engagement'}: no appointments found${deRep.months.length === 1 ? ' in ' + formatMonthKey(deRep.months[0]) : ''}. Check the column mapping and filters in the template.`);
+            }
+            const deSafe = (v) => String(v || '').replace(/[^a-zA-Z0-9]/g, '_');
+            const deFileName = `${deSafe(template.name || 'DoctorEngagement')}_${deRep.usedMonth || new Date().toISOString().slice(0, 7)}.xlsx`;
+            const deMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+            if (isSingle) saveAs(new Blob([deBuffer], { type: deMime }), deFileName);
+            else zip.file(deFileName, deBuffer);
+            continue;
+          }
           if (template.type === 'consultation_schedule') {
             const csPick = csSel[template.id] || {};
             const { buffer: csBuffer, schedule: csSched } = await buildConsultationScheduleWorkbook(masterData, template, csPick.doctor, csPick.month);
@@ -2957,13 +2977,29 @@ export default function GenerateReport() {
                     <div style={{ flex: 1 }}>
                        <p style={{ fontWeight: '600' }}>{template.name}</p>
                        <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                         {template.type === 'consultation_schedule'
+                         {template.type === 'doctor_engagement'
+                           ? 'Daily doctor engagement (one table per doctor, Sundays excluded)'
+                           : template.type === 'consultation_schedule'
                            ? 'Monthly doctor schedule (dates x time slots)'
                            : template.type === 'pivot' 
                            ? `${(template.pivotColumns?.length || template.valueFields?.length || 0)} Pivot Columns` 
                            : `${(template.mappings?.length || 0)} Column Mappings`
                          }
                        </p>
+                       {template.type === 'doctor_engagement' && (() => {
+                         const opts = deOptions[template.id] || { doctorCount: 0, months: [] };
+                         const pick = csSel[template.id] || {};
+                         return (
+                           <div onClick={e => e.stopPropagation()} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', marginTop: '10px' }}>
+                             <select value={pick.month || ''} onChange={e => setCsSel(prev => ({ ...prev, [template.id]: { ...(prev[template.id] || {}), month: e.target.value } }))} disabled={!masterFile || opts.months.length === 0} style={{ minWidth: '160px', padding: '8px 10px' }}>
+                               <option value="">{!masterFile ? 'Upload a file to choose a month' : 'One sheet per month (all months)'}</option>
+                               {opts.months.length > 1 && <option value="__all__">Make for all months (combined report)</option>}
+                               {opts.months.map(m => <option key={m} value={m}>{formatMonthKey(m)}</option>)}
+                             </select>
+                             {masterFile && <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{opts.doctorCount} doctor(s) found - all included</span>}
+                           </div>
+                         );
+                       })()}
                        {template.type === 'consultation_schedule' && (() => {
                          const opts = csOptions[template.id] || { doctors: [], dates: [] };
                          const pick = csSel[template.id] || {};
