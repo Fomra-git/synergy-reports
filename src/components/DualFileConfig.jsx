@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import XLSX from 'xlsx-js-style';
+import XLSX from '../utils/xlsxSafe';
 import SearchableDropdown from './SearchableDropdown';
 import { Files, Upload, X, GitMerge, Rows3, Columns3, Plus } from 'lucide-react';
 import { SOURCE_COL, getSecondaryFiles } from '../utils/multiFileMerge';

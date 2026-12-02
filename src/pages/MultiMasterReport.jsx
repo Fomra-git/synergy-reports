@@ -1,13 +1,16 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { db } from '../firebase/config';
 import { collection, query, getDocs, addDoc } from 'firebase/firestore';
-import XLSX from 'xlsx-js-style';
+import XLSX from '../utils/xlsxSafe';
 import ExcelJS from 'exceljs';
 import { chartConfigToImageBuffer } from '../utils/chartToImage';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
+import { buildDoctorDailyWorkbook } from '../utils/doctorDailyEngagement';
+import { buildDailyPatientMasterWorkbook } from '../utils/dailyPatientMaster';
 import { buildDoctorEngagementWorkbook } from '../utils/doctorEngagement';
 
+import { assertSafeExpression } from '../utils/safeFormula';
 import {
   Upload,
   FileSpreadsheet,
@@ -845,6 +848,7 @@ export default function MultiMasterReport() {
             const val = getMasterValue(row, token);
             return val === undefined || val === null || val === '' ? '0' : String(val).replace(/,/g, '');
           });
+          assertSafeExpression(f, _fnNames);
           const result = new Function('Math', ..._fnNames, `return (${f})`)(Math, ..._fnValues);
           return (result === undefined || result === null || isNaN(result)) ? '' : result;
         } catch (err) {
@@ -1015,6 +1019,7 @@ export default function MultiMasterReport() {
              if (!matchingKey) matchingKey = Object.keys(ctx).find(k => k.toLowerCase() === 'sum:' + key);
              return matchingKey ? (ctx[matchingKey] || 0) : 0;
           });
+          assertSafeExpression(f);
           const result = new Function('return (' + f + ')')();
           return isNaN(result) ? 0 : result;
         } catch (err) {
@@ -1877,6 +1882,27 @@ export default function MultiMasterReport() {
       for (const template of targetTemplates) {
         try {
           setStatus(`Generating ${template.name || 'Untitled'}...`);
+          if (template.type === 'doctor_daily_engagement') {
+            // every uploaded file is already merged into masterData; the doctor name links the rows
+            const { buffer: ddBuffer, report: ddRep } = await buildDoctorDailyWorkbook(masterData, template, '');
+            if (ddRep.doctors.length === 0) templateErrors.push(`${template.name || 'Daily Doctor Engagement'}: no doctors found. Check the column mapping and filters in the template.`);
+            const ddFileName = `${String(template.name || 'DailyDoctorEngagement').replace(/[^a-zA-Z0-9]/g, '_')}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+            const ddMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+            if (isSingle) saveAs(new Blob([ddBuffer], { type: ddMime }), ddFileName);
+            else zip.file(ddFileName, ddBuffer);
+            continue;
+          }
+          if (template.type === 'daily_patient_master') {
+            const { buffer: dpBuffer, report: dpRep } = await buildDailyPatientMasterWorkbook(masterData, template, '');
+            if (dpRep.days.length === 0) {
+              templateErrors.push(`${template.name || 'Daily Patient Master'}: no appointments found. Check the column mapping and filters in the template.`);
+            }
+            const dpFileName = `${String(template.name || 'DailyPatientMaster').replace(/[^a-zA-Z0-9]/g, '_')}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+            const dpMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+            if (isSingle) saveAs(new Blob([dpBuffer], { type: dpMime }), dpFileName);
+            else zip.file(dpFileName, dpBuffer);
+            continue;
+          }
           if (template.type === 'doctor_engagement') {
             // All uploaded master files are already merged into masterData; every month found is reported
             const { buffer: deBuffer, report: deRep } = await buildDoctorEngagementWorkbook(masterData, template);
@@ -2854,7 +2880,11 @@ export default function MultiMasterReport() {
                     <div style={{ flex: 1 }}>
                        <p style={{ fontWeight: '600' }}>{template.name}</p>
                        <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                         {template.type === 'doctor_engagement'
+                         {template.type === 'doctor_daily_engagement'
+                           ? 'Daily doctor engagement, doctor wise (engagement, unavailable slots, leave days)'
+                           : template.type === 'daily_patient_master'
+                           ? 'Daily patient master (patients x hourly slots, one sheet per day)'
+                           : template.type === 'doctor_engagement'
                            ? 'Daily doctor engagement (one table per doctor, Sundays excluded)'
                            : template.type === 'pivot' 
                            ? `${(template.pivotColumns?.length || template.valueFields?.length || 0)} Pivot Columns` 

@@ -7,7 +7,7 @@
 //   Sundays are holidays: they are not listed and not part of the available time.
 // Self-contained: only re-uses the generic date/time/filter helpers of the Doctor Schedule util (read-only import).
 import ExcelJS from 'exceljs';
-import { parseDateKey, parseTimesInMinutes, applyGlobalFilters, formatMonthKey } from './consultationSchedule';
+import { parseDateKey, parseTimesInMinutes, applyGlobalFilters, formatMonthKey } from './consultationSchedule.js';
 
 const clean = (s) => String(s ?? '').trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -56,7 +56,8 @@ function unionMinutes(intervals) {
   return total + (ce - cs);
 }
 
-export function buildDoctorEngagement(allRows, template, monthKey) {
+// range (optional): { from, to } as 'YYYY-MM-DD' - only days inside it are reported (used for the all-months report).
+export function buildDoctorEngagement(allRows, template, monthKey, range) {
   const rows = applyGlobalFilters(allRows, template);
   const dailyMin = Math.max(30, Math.round((parseFloat(template.dailyHours) || DEFAULT_DAILY_HOURS) * 60));
   const defaultDur = Math.max(0, parseInt(template.defaultDurationMin, 10) || 0); // only for appointments without a check-out time
@@ -77,6 +78,8 @@ export function buildDoctorEngagement(allRows, template, monthKey) {
   const workDays = [];
   for (let d = 1; d <= daysInMonth; d++) {
     const dow = new Date(Date.UTC(yy, mm - 1, d)).getUTCDay();
+    const dayKey = `${yy}-${pad(mm)}-${pad(d)}`;
+    if (range && ((range.from && dayKey < range.from) || (range.to && dayKey > range.to))) continue;
     if (dow !== 0) workDays.push({ day: d, dow: DOW[dow], date: `${pad(d)}/${pad(mm)}/${yy}` });
   }
 
@@ -150,14 +153,21 @@ function renderDailySheet(wb, rep, template) {
   const stride = COLS + GAP;
   const totalCols = Math.max(COLS, doctors.length * stride - GAP);
 
-  const ws = wb.addWorksheet(rep.label.slice(0, 31), { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  const ws = wb.addWorksheet(rep.isRange ? 'Doctor Engagement' : rep.label.slice(0, 31), { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   const thin = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
   const solid = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
   const DAY_FMT = '[h]:mm';
   const dayFrac = (mins) => mins / 1440; // Excel time value
   const pctFill = (p) => (p >= 0.75 ? 'FFC8E6C9' : p >= 0.5 ? 'FFFFF9C4' : 'FFFFCDD2');
 
-  const title = `${template.reportTitle || 'Doctor Engagement Report'}${rep.branches.length ? ' (' + rep.branches.join(', ') + ')' : ''} - ${rep.label}`;
+  // Show only the part of the branch name after the "Synergy Healthcare & Wellness" prefix
+  const shortBranch = (b) => String(b)
+    .replace(/&amp;/gi, '&')
+    .replace(/^\s*synergy\b[^\n]*?\bwell\s?ness\b[\s\-–—,:|()[\]]*/i, '') // drop everything up to and including "...Wellness"
+    .replace(/^[\s\-–—,:|()[\]]+|[\s\-–—,:|()[\]]+$/g, '')
+    .trim();
+  const branchText = [...new Set(rep.branches.map(shortBranch).filter(Boolean))].join(', ');
+  const title = `${template.reportTitle || 'Doctor Engagement Report'}${branchText ? ' (' + branchText + ')' : ''} - ${rep.label}`;
   ws.addRow([title]);
   ws.mergeCells(1, 1, 1, totalCols);
   ws.getRow(1).height = 28;
@@ -203,7 +213,7 @@ function renderDailySheet(wb, rep, template) {
     // Monthly totals
     const tot = { font: { bold: true, size: 10 }, fill: solid('FFE8EAF6') };
     ws.mergeCells(r, c0, r, c0 + 1);
-    setCell(r, c0, 'Month Total', tot); setCell(r, c0 + 1, null, tot);
+    setCell(r, c0, rep.isRange ? 'Total' : 'Month Total', tot); setCell(r, c0 + 1, null, tot);
     setCell(r, c0 + 2, dayFrac(doc.engagedTotal), { ...tot, numFmt: DAY_FMT });
     setCell(r, c0 + 3, dayFrac(doc.idleTotal), { ...tot, numFmt: DAY_FMT });
     setCell(r, c0 + 4, doc.pct, { ...tot, numFmt: '0.0%', fill: solid(pctFill(doc.pct)) });
@@ -211,7 +221,7 @@ function renderDailySheet(wb, rep, template) {
 
     // Monthly summary block
     ws.mergeCells(r, c0, r, c0 + COLS - 1);
-    setCell(r, c0, 'Monthly Summary', { font: { bold: true, size: 10, color: { argb: 'FFFFFFFF' } }, fill: solid('FF1A237E') });
+    setCell(r, c0, rep.isRange ? 'Summary' : 'Monthly Summary', { font: { bold: true, size: 10, color: { argb: 'FFFFFFFF' } }, fill: solid('FF1A237E') });
     for (let c = 1; c < COLS; c++) setCell(r, c0 + c, null, { font: { bold: true, size: 10, color: { argb: 'FFFFFFFF' } }, fill: solid('FF1A237E') });
     r++;
     const sum = [
@@ -285,15 +295,35 @@ function combineReports(reports, months) {
   };
 }
 
-// monthKey: one month; empty: one sheet per month in the file; combined=true: a single sheet with every date of every month.
-export async function buildDoctorEngagementWorkbook(rows, template, monthKey, combined = false) {
+// Date range (first to last date) present in the uploaded file, as 'YYYY-MM-DD'.
+function getDataRange(allRows, template) {
+  const rows = applyGlobalFilters(allRows, template);
+  const dateSource = template.dateCol || template.checkInCol;
+  let from = '', to = '';
+  rows.forEach(r => {
+    if (!String(getVal(r, template.doctorCol) ?? '').trim()) return;
+    const dk = parseDateKey(getVal(r, dateSource));
+    if (!dk) return;
+    if (!from || dk < from) from = dk;
+    if (!to || dk > to) to = dk;
+  });
+  return { from, to };
+}
+const fmtDateKey = (k) => `${k.slice(8, 10)}/${k.slice(5, 7)}/${k.slice(0, 4)}`;
+
+// monthKey: one calendar month (one sheet).
+// empty (all months): ONE sheet covering only the dates available in the uploaded file (first date to last date).
+export async function buildDoctorEngagementWorkbook(rows, template, monthKey) {
   const months = monthKey ? [monthKey] : getEngagementOptions(rows, template).months.slice().sort();
-  const reports = months.map(m => buildDoctorEngagement(rows, template, m));
+  const range = monthKey ? null : getDataRange(rows, template);
+  const reports = months.map(m => buildDoctorEngagement(rows, template, m, range));
   const wb = new ExcelJS.Workbook();
   let withData = reports.filter(rep => rep.doctors.length);
-  if (combined && withData.length > 1) {
-    const used = withData.map(r => r.usedMonth);
-    withData = [combineReports(withData, used)];
+  if (!monthKey && withData.length) {
+    const combinedRep = withData.length > 1 ? combineReports(withData, withData.map(r => r.usedMonth)) : withData[0];
+    combinedRep.isRange = true;
+    combinedRep.label = `${fmtDateKey(range.from)} to ${fmtDateKey(range.to)}`;
+    withData = [combinedRep];
   }
   withData.forEach(rep => renderDailySheet(wb, rep, template));
   if (!withData.length) wb.addWorksheet('Doctor Engagement').addRow(['No appointments found']);

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { db } from '../firebase/config';
 import { collection, query, getDocs, getDoc, doc } from 'firebase/firestore';
-import XLSX from 'xlsx-js-style';
+import XLSX from '../utils/xlsxSafe';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import {
@@ -13,6 +13,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import ReportChart from '../components/ReportChart';
 import { chartConfigToImageBuffer } from '../utils/chartToImage';
+import { assertSafeExpression } from '../utils/safeFormula';
 
 // ── Core helpers (mirrored from GenerateReport, self-contained) ───────────────
 
@@ -395,6 +396,7 @@ async function processTemplateForView(template, masterFile) {
       let f = formula;
       f = f.replace(/\{([^}]+)\}/g, (_, token) => { const key = token.trim(); const exact = Object.keys(rowContext).find(k => String(k).trim().toLowerCase() === key.toLowerCase()); const v = exact ? rowContext[exact] : rowContext[key]; return (v === undefined || v === null || v === '') ? '0' : String(v).replace(/,/g, ''); });
       f = f.replace(/\[([^\]]+)\]/g, (_, token) => { const val = getMV(row, token); return (val === undefined || val === null || val === '') ? '0' : String(val).replace(/,/g, ''); });
+      assertSafeExpression(f);
       const result = new Function('Math', `return (${f})`)(Math);
       return (result === undefined || result === null || isNaN(result)) ? '' : result;
     } catch { return ''; }

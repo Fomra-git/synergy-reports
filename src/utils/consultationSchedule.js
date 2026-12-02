@@ -219,13 +219,41 @@ export function buildDoctorSchedule(allRows, template, doctor, monthKey) {
 }
 
 export async function buildConsultationScheduleWorkbook(rows, template, doctor, monthKey) {
-  const sched = buildDoctorSchedule(rows, template, doctor, monthKey);
+  const wb = new ExcelJS.Workbook();
+  const sched = addScheduleSheet(wb, 'Monthly Schedule', buildDoctorSchedule(rows, template, doctor, monthKey), template, doctor);
+  return { buffer: await wb.xlsx.writeBuffer(), schedule: sched };
+}
+
+// Excel sheet names: at most 31 characters, some characters not allowed, no duplicates.
+function sheetNameFor(wb, doctor) {
+  const base = String(doctor).replace(/[\\/*?:[\]]/g, ' ').replace(/^'+|'+$/g, '').trim().slice(0, 31) || 'Doctor';
+  let name = base;
+  for (let i = 2; wb.worksheets.some(w => w.name.toLowerCase() === name.toLowerCase()); i++) name = `${base.slice(0, 31 - String(i).length - 1)} ${i}`;
+  return name;
+}
+
+// For the automation job: one sheet per doctor, all for the latest month in the file.
+// "only" limits the doctors (case-insensitive); empty = every doctor in the file.
+export async function buildAllDoctorsScheduleWorkbook(rows, template, only = []) {
+  const { doctors, months } = getConsultationOptions(rows, template);
+  const wanted = only.map(d => String(d).trim().toLowerCase()).filter(Boolean);
+  const wb = new ExcelJS.Workbook();
+  const included = [];
+  doctors.filter(d => !wanted.length || wanted.includes(d.toLowerCase())).forEach(doctor => {
+    const sched = buildDoctorSchedule(rows, template, doctor, months[0]);
+    if (!sched.matched) return;
+    addScheduleSheet(wb, sheetNameFor(wb, doctor), sched, template, doctor);
+    included.push(doctor);
+  });
+  return { buffer: included.length ? await wb.xlsx.writeBuffer() : null, doctors: included };
+}
+
+function addScheduleSheet(wb, sheetName, sched, template, doctor) {
   const freeLabel = template.freeLabel ?? 'Free';
   const { slots, days, types } = sched;
   const totalCols = 2 + slots.length + 1; // Day | Date | slots… | Total
 
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Monthly Schedule', { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  const ws = wb.addWorksheet(sheetName, { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   const thin = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
   const solid = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
   const style = (cell, o) => Object.assign(cell, o);
@@ -306,5 +334,5 @@ export async function buildConsultationScheduleWorkbook(rows, template, doctor, 
   ws.getColumn(totalCols).width = 8;
   ws.views = [{ state: 'frozen', xSplit: 2, ySplit: 2 }];
 
-  return { buffer: await wb.xlsx.writeBuffer(), schedule: sched };
+  return sched;
 }

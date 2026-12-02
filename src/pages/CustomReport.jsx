@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { db } from '../firebase/config';
 import { collection, query, getDocs, addDoc } from 'firebase/firestore';
-import XLSX from 'xlsx-js-style';
+import XLSX from '../utils/xlsxSafe';
 import ExcelJS from 'exceljs';
 import { chartConfigToImageBuffer } from '../utils/chartToImage';
 import JSZip from 'jszip';
@@ -9,6 +9,7 @@ import { saveAs } from 'file-saver';
 import MultiSelectCheckboxDropdown from '../components/MultiSelectCheckboxDropdown';
 import { getSecondaryFiles, mergeMultiFileData } from '../utils/multiFileMerge';
 
+import { assertSafeExpression } from '../utils/safeFormula';
 import {
   Upload,
   FileSpreadsheet,
@@ -192,6 +193,8 @@ export default function CustomReport() {
   const filteredTemplates = templates
     .filter(t => t.type !== 'consultation_schedule') // Doctor Schedule runs from Generate Report only
     .filter(t => t.type !== 'doctor_engagement') // Doctor Engagement runs from Generate Report only
+    .filter(t => t.type !== 'doctor_daily_engagement')
+    .filter(t => t.type !== 'daily_patient_master') // Daily Patient Master runs from Generate Report only
     .filter(t => !selectedCategory || (selectedCategory.templateIds || []).includes(t.id))
     .filter(t =>
       t.name.toLowerCase().includes(templateSearchTerm.toLowerCase()) ||
@@ -944,6 +947,7 @@ export default function CustomReport() {
             const val = getMasterValue(row, token);
             return val === undefined || val === null || val === '' ? '0' : String(val).replace(/,/g, '');
           });
+          assertSafeExpression(f, _fnNames);
           const result = new Function('Math', ..._fnNames, `return (${f})`)(Math, ..._fnValues);
           return (result === undefined || result === null || isNaN(result)) ? '' : result;
         } catch (err) {
@@ -1114,6 +1118,7 @@ export default function CustomReport() {
              if (!matchingKey) matchingKey = Object.keys(ctx).find(k => k.toLowerCase() === 'sum:' + key);
              return matchingKey ? (ctx[matchingKey] || 0) : 0;
           });
+          assertSafeExpression(f);
           const result = new Function('return (' + f + ')')();
           return isNaN(result) ? 0 : result;
         } catch (err) {

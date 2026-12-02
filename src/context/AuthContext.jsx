@@ -49,8 +49,10 @@ export function AuthProvider({ children }) {
             if (emailDoc.exists()) {
               const role = emailDoc.data().role || 'user';
               // Migrate the doc to UID-based key for future logins
-              await setDoc(doc(db, 'users', user.uid), { ...emailDoc.data(), uid: user.uid });
-              await deleteDoc(emailDocRef);
+              try {
+                await setDoc(doc(db, 'users', user.uid), { ...emailDoc.data(), uid: user.uid });
+                await deleteDoc(emailDocRef);
+              } catch (e) { console.error('User record migration failed:', e); }
               setUserRole(role);
             } else {
               // 3. Also check by email field query (legacy support)
@@ -58,11 +60,13 @@ export function AuthProvider({ children }) {
               const qs = await getDocs(q);
               if (!qs.empty) {
                 const role = qs.docs[0].data().role || 'user';
-                await setDoc(doc(db, 'users', user.uid), { ...qs.docs[0].data(), uid: user.uid });
+                try {
+                  await setDoc(doc(db, 'users', user.uid), { ...qs.docs[0].data(), uid: user.uid });
+                } catch (e) { console.error('User record migration failed:', e); }
                 setUserRole(role);
               } else {
                 // Hardcoded fallback to bootstrap admin
-                if (user.email === 'fomra.digital26@gmail.com') {
+                if (user.email === 'fomra.digital26@gmail.com' && user.emailVerified) {
                   setUserRole('admin');
                   // Attempt to seed silently
                   setDoc(doc(db, 'users', user.uid), { email: user.email, role: 'admin', uid: user.uid }).catch(console.error);
@@ -74,11 +78,8 @@ export function AuthProvider({ children }) {
           }
         } catch (error) {
           console.error('Error fetching user role:', error);
-          if (user.email === 'fomra.digital26@gmail.com') {
-             setUserRole('admin');
-          } else {
-             setUserRole('user');
-          }
+          // Never grant elevated rights because of an error
+          setUserRole('user');
         }
       } else {
         setUserRole(null);

@@ -1,0 +1,9 @@
+{
+  "driveFolder": "G:/My Drive/Synergy Daily Reports",
+  "serviceAccountFile": "service-account.json",
+  "whatsapp": {
+    "phoneNumberId": "PASTE_PHONE_NUMBER_ID",
+    "accessToken": "PASTE_PERMANENT_ACCESS_TOKEN",
+    "apiVersion": "v23.0"
+  }
+}

@@ -60,8 +60,9 @@ export default function AdminPanel() {
       // NOTE: In a real app, you would use Firebase Cloud Functions to create the actual user in Auth.
       // Here we are just creating the user record in Firestore for the demo.
       // The user would still need to be created in Firebase Authentication.
-      await setDoc(doc(db, 'users', newUser.email.replace(/\./g, '_')), {
-        email: newUser.email,
+      const inviteEmail = newUser.email.trim().toLowerCase();
+      await setDoc(doc(db, 'users', inviteEmail.replace(/\./g, '_')), {
+        email: inviteEmail,
         role: newUser.role,
         createdAt: new Date().toISOString()
       });

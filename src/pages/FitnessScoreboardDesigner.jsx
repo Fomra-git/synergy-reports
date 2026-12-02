@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { db } from '../firebase/config';
 import { collection, getDocs, addDoc, doc, setDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
-import XLSX from 'xlsx-js-style';
+import XLSX from '../utils/xlsxSafe';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Save, Trash2, Plus, ArrowLeft, Loader2, CheckCircle2,

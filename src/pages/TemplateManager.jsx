@@ -38,6 +38,8 @@ const TYPE_META = {
   scoreboard:  { label: 'Scoreboard',    color: 'var(--warning)',    Icon: Award },
   consultation_schedule: { label: 'Doctor Schedule', color: '#14b8a6', Icon: Award },
   doctor_engagement: { label: 'Doctor Engagement', color: '#f59e0b', Icon: Award },
+  doctor_daily_engagement: { label: 'Daily Doctor Engagement', color: '#0ea5e9', Icon: Award },
+  daily_patient_master: { label: 'Daily Patient Master', color: '#ec4899', Icon: Award },
   default:     { label: 'Visual Mapper', color: 'var(--primary)',    Icon: LayoutGrid },
 };
 
@@ -51,6 +53,8 @@ function getEditRoute(template) {
   if (template.type === 'scoreboard')  return `/scoreboard-designer?id=${template.id}`;
   if (template.type === 'consultation_schedule') return `/consultation-schedule-designer?id=${template.id}`;
   if (template.type === 'doctor_engagement') return `/doctor-engagement-designer?id=${template.id}`;
+  if (template.type === 'doctor_daily_engagement') return `/doctor-daily-engagement-designer?id=${template.id}`;
+  if (template.type === 'daily_patient_master') return `/daily-patient-master-designer?id=${template.id}`;
   return `/visual-mapper?id=${template.id}`;
 }
 

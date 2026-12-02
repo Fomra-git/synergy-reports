@@ -513,3 +513,5 @@ input:focus, select:focus {
   height: 4px;
   background: linear-gradient(90deg, var(--primary), var(--secondary));
 }
+
+.spin { animation: spin 0.8s linear infinite; }

@@ -32,7 +32,7 @@ import {
   List,
   Calendar
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import XLSX from '../utils/xlsxSafe';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import SearchableDropdown from '../components/SearchableDropdown';
 import ModernModal from '../components/ModernModal';

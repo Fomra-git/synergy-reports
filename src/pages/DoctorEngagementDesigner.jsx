@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { db } from '../firebase/config';
 import { collection, getDocs, addDoc, doc, setDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
-import XLSX from 'xlsx-js-style';
+import { readSampleFiles } from '../utils/sampleHeaders';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Save, Trash2, Plus, ArrowLeft, Loader2, CheckCircle2, Upload, Timer } from 'lucide-react';
 import ModernModal from '../components/ModernModal';
@@ -133,33 +133,15 @@ export default function DoctorEngagementDesigner() {
     });
   };
 
-  const handleSampleFile = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      try {
-        const wb = XLSX.read(ev.target.result);
-        const ws = wb.Sheets[wb.SheetNames[0]];
-        const json = XLSX.utils.sheet_to_json(ws, { header: 1 });
-        if (json.length > 0) {
-          const headers = json[0].filter(Boolean).map(String);
-          setMasterHeaders(headers);
-          const colVals = {};
-          headers.forEach((h, idx) => {
-            const vals = new Set();
-            for (let r = 1; r < json.length; r++) {
-              const v = json[r][idx];
-              if (v !== undefined && v !== null && v !== '') vals.add(String(v).trim());
-            }
-            colVals[h] = [...vals].sort((a, b) => a.localeCompare(b));
-          });
-          setMasterColumnValues(colVals);
-        }
-      } catch (err) { console.error(err); }
-    };
-    reader.readAsArrayBuffer(file);
+  const handleSampleFile = async (e) => {
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
+    if (!files.length) return;
+    try {
+      const { headers, colVals } = await readSampleFiles(files);
+      setMasterHeaders(headers);
+      setMasterColumnValues(colVals);
+    } catch (err) { console.error(err); }
   };
 
   const setField = (k, v) => setFormData(p => ({ ...p, [k]: v }));
@@ -227,9 +209,9 @@ export default function DoctorEngagementDesigner() {
           <div>
             <p style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', color: 'var(--secondary)', marginBottom: '8px' }}>Column Detection</p>
             <button onClick={() => fileRef.current?.click()} className="btn-secondary" style={{ padding: '8px 14px', fontSize: '11px', gap: '6px', width: '100%' }}>
-              <Upload size={12} /> Load Sample File (Auto-detect Columns)
+              <Upload size={12} /> Load Sample File(s) (Auto-detect Columns)
             </button>
-            <input type="file" ref={fileRef} style={{ display: 'none' }} accept=".xlsx,.xls,.csv" onChange={handleSampleFile} />
+            <input type="file" multiple ref={fileRef} style={{ display: 'none' }} accept=".xlsx,.xls,.csv" onChange={handleSampleFile} />
             {masterHeaders.length > 0 && <p style={{ fontSize: '10px', color: 'var(--success)', marginTop: '6px' }}>✓ {masterHeaders.length} columns detected</p>}
           </div>
 

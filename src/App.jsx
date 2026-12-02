@@ -1,5 +1,5 @@
 import React, { lazy, Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ConfigProvider } from './context/ConfigContext';
@@ -20,7 +20,11 @@ const MultiTableDesigner = lazy(() => import('./pages/MultiTableDesigner'));
 const FitnessScoreboardDesigner = lazy(() => import('./pages/FitnessScoreboardDesigner'));
 const ConsultationScheduleDesigner = lazy(() => import('./pages/ConsultationScheduleDesigner'));
 const DoctorEngagementDesigner = lazy(() => import('./pages/DoctorEngagementDesigner'));
+const DailyPatientMasterDesigner = lazy(() => import('./pages/DailyPatientMasterDesigner'));
+const DoctorDailyEngagementDesigner = lazy(() => import('./pages/DoctorDailyEngagementDesigner'));
 const ViewReport = lazy(() => import('./pages/ViewReport'));
+const MasterData = lazy(() => import('./pages/MasterData'));
+const Automation = lazy(() => import('./pages/Automation'));
 
 // Components
 import Layout from './components/Layout';
@@ -45,12 +49,14 @@ function App() {
             <Route path="multi-master-report" element={<MultiMasterReport />} />
             <Route path="custom-report" element={<CustomReport />} />
             <Route path="view-report" element={<ViewReport />} />
+            <Route path="master-data" element={<MasterData />} />
             <Route path="templates" element={<AdminRoute><TemplateManager /></AdminRoute>} />
             <Route path="admin" element={
               <AdminRoute>
                 <AdminPanel />
               </AdminRoute>
             } />
+            <Route path="automation" element={<AdminRoute><Automation /></AdminRoute>} />
             <Route path="visual-mapper" element={
               <AdminRoute>
                 <VisualExcelMapping />
@@ -84,6 +90,16 @@ function App() {
             <Route path="doctor-engagement-designer" element={
               <AdminRoute>
                 <DoctorEngagementDesigner />
+              </AdminRoute>
+            } />
+            <Route path="doctor-daily-engagement-designer" element={
+              <AdminRoute>
+                <DoctorDailyEngagementDesigner />
+              </AdminRoute>
+            } />
+            <Route path="daily-patient-master-designer" element={
+              <AdminRoute>
+                <DailyPatientMasterDesigner />
               </AdminRoute>
             } />
           </Route>

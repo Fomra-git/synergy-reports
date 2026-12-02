@@ -22,7 +22,7 @@ import {
   Keyboard,
   List
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import XLSX from '../utils/xlsxSafe';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import SearchableDropdown from '../components/SearchableDropdown';
 import MultiSelectDropdown from '../components/MultiSelectDropdown';

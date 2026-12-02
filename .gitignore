@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+release
+
+# report automation: secrets and local run data
+automation/config.json
+automation/service-account*.json
+automation/state.json*
+automation/run.lock
+automation/logs

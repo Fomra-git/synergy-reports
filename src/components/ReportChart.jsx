@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { buildChartData } from '../utils/chartData';
 
 // ── Themes ──────────────────────────────────────────────────────────────────
 const THEMES = {
@@ -10,28 +11,6 @@ const THEMES = {
   sunset: { colors: ['#fb923c','#f43f5e','#fbbf24','#e11d48','#ec4899','#fed7aa'], card: 'linear-gradient(145deg,rgba(251,146,60,0.12) 0%,rgba(244,63,94,0.06) 100%)',   border: 'rgba(251,146,60,0.35)',   glow: '#fb923c' },
 };
 const ICONS = { bar: '▊', line: '↗', area: '◿', pie: '◕', donut: '◎', radar: '⬡' };
-
-// ── Data builder ─────────────────────────────────────────────────────────────
-export function buildChartData(aoa, xColumn, yColumns, maxItems = 50) {
-  if (!aoa || aoa.length < 2) return { data: [], yKeys: [] };
-  const headers = aoa[0].map(h => String(h ?? ''));
-  const xIdx = headers.findIndex(h => h === xColumn);
-  const validY = (yColumns || []).filter(Boolean);
-  const yIdxs = validY.map(y => headers.findIndex(h => h === y)).filter(i => i >= 0);
-  const yKeys = yIdxs.map(i => headers[i]);
-  if (xIdx < 0 || !yIdxs.length) return { data: [], yKeys: [] };
-  const data = aoa.slice(1, maxItems + 1).map(row => {
-    const label = String(row[xIdx] ?? '').trim().slice(0, 25);
-    if (!label) return null;
-    const item = { name: label };
-    yIdxs.forEach((yi, i) => {
-      const n = parseFloat(String(row[yi] ?? '').replace(/,/g, ''));
-      item[yKeys[i]] = isNaN(n) ? 0 : n;
-    });
-    return item;
-  }).filter(Boolean);
-  return { data, yKeys };
-}
 
 // ── SVG layout constants ──────────────────────────────────────────────────────
 const VW = 560, VH = 260;

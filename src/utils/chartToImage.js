@@ -1,4 +1,4 @@
-import { buildChartData } from '../components/ReportChart';
+import { buildChartData } from './chartData.js';
 
 const THEMES = {
   steel:  { colors: ['#818cf8','#6366f1','#60a5fa','#4f46e5','#3b82f6','#c7d2fe'], bg: '#161a35' },
@@ -207,9 +207,15 @@ function svgStringToBuffer(svgString, bgColor) {
   });
 }
 
-export async function chartConfigToImageBuffer(config, aoa) {
+// The chart as SVG text plus its background colour, or null when there is nothing to draw.
+export function chartConfigToSvg(config, aoa) {
   const theme = THEMES[(config || {}).colorTheme] || THEMES.steel;
-  const svgStr = buildChartSVGString(config, aoa);
-  if (!svgStr) return null;
-  return svgStringToBuffer(svgStr, theme.bg);
+  const svg = buildChartSVGString(config, aoa);
+  return svg ? { svg, background: theme.bg } : null;
+}
+
+// Browser only (draws on a canvas). The automation job uses automation/chart.mjs instead.
+export async function chartConfigToImageBuffer(config, aoa) {
+  const chart = chartConfigToSvg(config, aoa);
+  return chart ? svgStringToBuffer(chart.svg, chart.background) : null;
 }

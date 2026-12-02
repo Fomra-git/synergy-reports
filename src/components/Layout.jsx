@@ -19,7 +19,9 @@ import {
   Stethoscope,
   Timer,
   Files,
-  MessageCircleQuestion
+  Database,
+  CalendarClock,
+  MessageCircleQuestion, Send
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useConfig } from '../context/ConfigContext';
@@ -74,6 +76,10 @@ export default function Layout() {
             <Files size={20} />
             Multi Master Report
           </NavLink>
+          <NavLink to="/master-data" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+            <Database size={20} />
+            Master Data
+          </NavLink>
           <NavLink to="/custom-report" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
             <MessageCircleQuestion size={20} />
             Custom Report
@@ -87,6 +93,10 @@ export default function Layout() {
               <NavLink to="/templates" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                 <LayoutGrid size={20} />
                 Manage Templates
+              </NavLink>
+              <NavLink to="/automation" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+                <Send size={20} />
+                Automation
               </NavLink>
               <NavLink to="/admin" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                 <Users size={20} />
@@ -119,6 +129,10 @@ export default function Layout() {
               <NavLink to="/doctor-engagement-designer" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                 <Timer size={20} />
                 Doctor Engagement
+              </NavLink>
+              <NavLink to="/doctor-daily-engagement-designer" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+                <CalendarClock size={20} />
+                Daily Doctor Engagement
               </NavLink>
             </>
           )}

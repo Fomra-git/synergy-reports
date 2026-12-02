@@ -7,7 +7,7 @@ import {
   ArrowUp, ArrowDown, AlignJustify, Columns, Table as TableIcon, Calendar,
   X, Sparkles, List, Keyboard
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import XLSX from '../utils/xlsxSafe';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import SearchableDropdown from '../components/SearchableDropdown';
 import ModernModal from '../components/ModernModal';

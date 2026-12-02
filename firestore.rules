@@ -2,14 +2,118 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Allow unauthenticated read access specifically for branding (Logo, Name, etc.)
-    match /system_config/branding {
-      allow read: if true;
+
+    // ---------- helpers ----------
+    function signedIn() {
+      return request.auth != null;
     }
 
-    // Default: Allow read/write access to everything else only if the user is logged in
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+    // Admin = users/{uid}.role == 'admin'. The role can only be written by an admin (see /users rules),
+    // so a normal user can no longer promote themselves.
+    function isAdmin() {
+      return signedIn() && (
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+        // bootstrap owner account (only when its e-mail is verified)
+        || (request.auth.token.email == 'fomra.digital26@gmail.com' && request.auth.token.email_verified == true)
+      );
     }
+
+    // Document id an admin-invited user gets in /users (mirrors AdminPanel: lower-cased e-mail, '.' -> '_')
+    function inviteId() {
+      return request.auth.token.email.lower().replace('\\.', '_');
+    }
+
+    // ---------- public branding (logo / app name shown on the login page) ----------
+    match /system_config/branding {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---------- users & roles ----------
+    match /users/{userId} {
+      // own document, the user's invite document, or (admin) anyone
+      allow get: if signedIn() && (
+        isAdmin()
+        || userId == request.auth.uid
+        || resource == null
+        || resource.data.email == request.auth.token.email
+      );
+      // queries: admin lists everyone; others may only query for their own e-mail
+      allow list: if signedIn() && (isAdmin() || resource.data.email == request.auth.token.email);
+
+      // First login of an invited user creates users/{uid}. The role must be 'user', or exactly the role the
+      // admin gave in the invite document. Nobody can choose their own role.
+      allow create: if isAdmin() || (
+        signedIn()
+        && userId == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.uid == request.auth.uid
+        && (
+          request.resource.data.role == 'user'
+          || (exists(/databases/$(database)/documents/users/$(inviteId()))
+              && get(/databases/$(database)/documents/users/$(inviteId())).data.role == request.resource.data.role)
+          || (request.auth.token.email == 'fomra.digital26@gmail.com' && request.auth.token.email_verified == true)
+        )
+      );
+
+      allow update: if isAdmin();
+
+      // admin revokes access; a user may remove only their own (already migrated) invite document
+      allow delete: if isAdmin() || (signedIn() && resource.data.email == request.auth.token.email && userId != request.auth.uid);
+    }
+
+    // ---------- templates & report categories: everyone reads, only admins change ----------
+    match /templates/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /reportCategories/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /categories/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // ---------- master data: admins manage formats; any user can generate/save master reports ----------
+    match /masterFormats/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /masterReports/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn();
+      allow update, delete: if isAdmin() || (signedIn() && resource.data.createdBy == request.auth.token.email);
+
+      match /chunks/{chunkId} {
+        allow read: if signedIn();
+        allow create: if signedIn();
+        allow update, delete: if isAdmin()
+          || (signedIn() && get(/databases/$(database)/documents/masterReports/$(id)).data.createdBy == request.auth.token.email);
+      }
+    }
+
+    // ---------- report usage log: any user adds an entry, only admins change/delete ----------
+    match /reportLogs/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn();
+      allow update, delete: if isAdmin();
+    }
+
+    // ---------- daily report automation (holds WhatsApp numbers): admins only ----------
+    // The office PC job uses a service account, which is not limited by these rules.
+    match /automation/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    // ---------- other system config ----------
+    match /system_config/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // everything else is denied by default
   }
 }
