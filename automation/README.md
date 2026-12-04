@@ -79,6 +79,15 @@ A report already sent today is not sent again to the same number; numbers added 
 - **Branch numbers** receive that branch's reports. **Report numbers** receive that report for all its branches.
   A number listed in both receives it once.
 
+## One Score Board for all branches
+- On the Automation page, open the Score Board report, tick **Combine the selected branches into one report**,
+  enter **Numbers for the combined report** and click **Save Settings**.
+- Each branch still uploads its own Excel into its folder. The branches appear one below the other, each with its own
+  Total line, and the all-branch Cur/Actual/Target at the bottom. The file is saved in `<today>/Reports/`.
+- Branch order follows the branch target list in the Score Board template.
+- The report waits until **every** selected branch has uploaded. If a branch is closed that day, untick it.
+- Branch WhatsApp numbers do not receive the combined report, because it shows every branch's figures.
+
 ## Daily use
 - Upload each branch's master Excel into `<today>/<branch>/`. The folders appear after the first run of the day.
 - Check the file goes into the right branch folder: the job sends whatever it finds there to that branch's numbers.

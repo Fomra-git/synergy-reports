@@ -172,7 +172,9 @@ const evaluateSbFormula = (formula, ctx) => {
   }
 };
 
-export const generateScoreboardReport = async (masterData, template) => {
+// options.combined: always use the branch-wise layout (it is also used whenever the data holds several branches).
+// A row's "__branchFolder" names its branch when the branch column is missing or blank.
+export const generateScoreboardReport = async (masterData, template, { combined = false } = {}) => {
   const MONTHS_SB = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
   const toLocalISO = (dateObj) => {
     if (!dateObj || isNaN(dateObj.getTime())) return null;
@@ -261,17 +263,38 @@ export const generateScoreboardReport = async (masterData, template) => {
   const dayN = Math.max(1, Math.round((tdObj - periodStart) / 864e5) + 1);
   const daysInPeriod = Math.max(1, Math.round((periodEnd - periodStart) / 864e5) + 1);
   const nameCol = template.nameColumn;
-  const doctorsOrdered = [];
-  const docSeen = new Set();
+  const rowBranch = (r) => cleanVal(getMasterValue(r, template.branchColumn)) || cleanVal(r.__branchFolder);
+  const sectioned = combined || new Set(sbMasterData.map(rowBranch).filter(Boolean)).size > 1;
+  const homeBranch = new Map(); // used for rows whose branch is blank
+  sbMasterData.forEach(r => {
+    const name = cleanVal(getMasterValue(r, nameCol)), branch = rowBranch(r);
+    if (name && branch && !homeBranch.has(name)) homeBranch.set(name, branch);
+  });
+  // In the branch-wise layout the same doctor working at two branches gets a line in each.
+  const doctors = new Map();
   sbMasterData.forEach(r => {
     const name = cleanVal(getMasterValue(r, nameCol));
-    if (name && !docSeen.has(name)) { doctorsOrdered.push(name); docSeen.add(name); }
+    if (!name) return;
+    const branch = sectioned ? rowBranch(r) || homeBranch.get(name) || '' : '';
+    const key = JSON.stringify([branch, name]);
+    if (!doctors.has(key)) doctors.set(key, { name, branch, rows: [] });
+    doctors.get(key).rows.push(r);
   });
+  const doctorList = [...doctors.values()];
+  if (sectioned) {
+    // Branches follow the order of the template's branch target list, then the order they appear in the data.
+    const seen = [...new Set(doctorList.map(d => d.branch))];
+    const targets = template.branches || [];
+    const rank = (branch) => {
+      const i = targets.findIndex(b => cleanVal(b.nameContains) && branch.toLowerCase().includes(cleanVal(b.nameContains).toLowerCase()));
+      return i >= 0 ? i : targets.length + seen.indexOf(branch);
+    };
+    doctorList.sort((a, b) => rank(a.branch) - rank(b.branch) || seen.indexOf(a.branch) - seen.indexOf(b.branch));
+  }
   const groups = template.groups || [];
   const aptNoCol = template.aptNoColumn;
   const appNoCol = template.appNoColumn;
-  const scoreRows = doctorsOrdered.map(doctor => {
-    const docRows = sbMasterData.filter(r => cleanVal(getMasterValue(r, nameCol)) === doctor);
+  const scoreRows = doctorList.map(({ name: doctor, branch, rows: docRows }) => {
     const rowContext = {};
     const groupData = groups.map(group => {
       let gRows = docRows;
@@ -317,7 +340,7 @@ export const generateScoreboardReport = async (masterData, template) => {
         rowContext[gd.groupId + ':' + col.id + ':conv'] = cd.conv;
       });
     });
-    const docBranchName = cleanVal(getMasterValue(docRows[0], template.branchColumn));
+    const docBranchName = sectioned ? branch : rowBranch(docRows[0]);
     let branchTarget = 0;
     if (template.branches && template.branches.length > 0 && docBranchName) {
       const matchedBranch = template.branches.find(b => docBranchName.toLowerCase().includes(cleanVal(b.nameContains).toLowerCase()));
@@ -331,7 +354,7 @@ export const generateScoreboardReport = async (masterData, template) => {
     return { doctor, docBranchName, groupData, docBranchCur, branchActual, branchTarget, rowContext };
   });
   const sbGrandTotal = scoreRows.reduce((sum, sr) => sum + sr.groupData.reduce((gSum, gd) => gSum + gd.colData.reduce((cSum, cd) => cSum + (cd.total || 0), 0), 0), 0);
-  if (doctorsOrdered.length > 0 && sbGrandTotal === 0) {
+  if (doctorList.length > 0 && sbGrandTotal === 0) {
     throw new Error('Scoreboard: every column came out as 0 for all doctors. The Group/Column filter values in this template likely do not match the actual values in this file (e.g. a status or category column) — check the filter values in the Scoreboard designer against this file\'s data.');
   }
   const sbWb = new ExcelJS.Workbook();
@@ -360,7 +383,7 @@ export const generateScoreboardReport = async (masterData, template) => {
   groups.forEach(g => { r3Values.push(g.name); for (let i = 1; i < (g.columns?.length || 0); i++) r3Values.push(null); });
   r3Values.push('Branch\n(Cur/Actual/Target)');
   ws.addRow(r3Values);
-  const r4Values = ['S.No', 'Name'];
+  const r4Values = sectioned ? ['', ''] : ['S.No', 'Name'];
   groups.forEach(g => { if(g.columns) g.columns.forEach(c => r4Values.push(c.name)); });
   r4Values.push('');
   ws.addRow(r4Values);
@@ -373,8 +396,27 @@ export const generateScoreboardReport = async (masterData, template) => {
   groups.forEach(g => { applyStyle(ws.getRow(3).getCell(colCursor), groupHdrStyle); if(g.columns) g.columns.forEach((_, ci) => applyStyle(ws.getRow(4).getCell(colCursor + ci), subHdrStyle)); colCursor += (g.columns?.length || 0); });
   const branchGroups = [];
   scoreRows.forEach(sr => { const last = branchGroups[branchGroups.length - 1]; if (last && last.branchName === sr.docBranchName) last.doctors.push(sr); else branchGroups.push({ branchName: sr.docBranchName, doctors: [sr] }); });
+  // Column totals of a set of doctor lines
+  const sumContext = (rows) => {
+    const ctx = {};
+    rows.forEach(sr => {
+      Object.keys(sr.rowContext).filter(k => !k.startsWith('B:')).forEach(k => ctx['SUM:' + k] = (ctx['SUM:' + k] || 0) + (sr.rowContext[k] || 0));
+      ctx['SUM:B:CUR'] = (ctx['SUM:B:CUR'] || 0) + (sr.docBranchCur || 0);
+    });
+    return ctx;
+  };
+  const columnTotals = (ctx) => groups.flatMap(g => (g.columns || []).map(col => fmtCell({ mode: col.isCalculated ? 'cumulative' : col.displayMode, cur: ctx['SUM:'+g.id+':'+col.id+':cur']||0, total: ctx['SUM:'+g.id+':'+col.id+':total']||0, conv: ctx['SUM:'+g.id+':'+col.id+':conv']||0 })));
+  // Consultation columns added together, shown under the branch name on each branch's Total line
+  const allColumns = groups.flatMap(g => (g.columns || []).map(col => ({ key: g.id + ':' + col.id, col })));
+  const flagged = allColumns.filter(c => c.col.isConsultation);
+  const consultation = flagged.length ? flagged : allColumns.filter(c => c.col.displayMode === 'triple');
+  const consultTotal = (ctx) => {
+    const add = (part) => consultation.reduce((a, c) => a + (ctx['SUM:' + c.key + ':' + part] || 0), 0);
+    return fmtCell({ mode: 'triple', cur: add('cur'), total: add('total'), conv: add('conv') });
+  };
   let excelRowIdx = 5; let sNo = 1;
   branchGroups.forEach(bg => {
+    if (sectioned) sNo = 1;
     const branchStartRow = excelRowIdx;
     const bCur = bg.doctors.reduce((a, sr) => a + (sr.docBranchCur || 0), 0);
     const bAct = bg.doctors[0]?.branchActual || 0, bTgt = bg.doctors[0]?.branchTarget || 0;
@@ -390,26 +432,37 @@ export const generateScoreboardReport = async (masterData, template) => {
     branchCell.value = (bg.branchName || '—') + '\n(' + bCur + ')(' + bAct + ')(' + bTgt + ')';
     applyStyle(branchCell, branchMergStyle);
     if (bg.doctors.length > 1) ws.mergeCells(branchStartRow, totalCols, excelRowIdx - 1, totalCols);
+    if (!sectioned) return;
+    // keep the three-line branch name readable when the branch has only a few doctors
+    if (bg.doctors.length < 4) for (let r = branchStartRow; r < excelRowIdx; r++) ws.getRow(r).height = Math.ceil(52 / bg.doctors.length);
+    const ctx = sumContext(bg.doctors);
+    const branchTotal = ws.addRow(['Total', '', ...columnTotals(ctx), consultTotal(ctx)]);
+    ws.mergeCells(excelRowIdx, 1, excelRowIdx, 2);
+    branchTotal.eachCell(cell => applyStyle(cell, totalStyle));
+    excelRowIdx++;
   });
-  const totalVals = ['', 'Total'];
-  const fCtx = {};
-  scoreRows.forEach(sr => {
-     Object.keys(sr.rowContext).forEach(k => fCtx['SUM:' + k] = (fCtx['SUM:' + k] || 0) + (sr.rowContext[k] || 0));
-     fCtx['SUM:B:CUR'] = (fCtx['SUM:B:CUR'] || 0) + (sr.docBranchCur || 0);
-  });
+  const fCtx = sumContext(scoreRows);
   branchGroups.forEach(bg => {
      fCtx['SUM:B:ACT'] = (fCtx['SUM:B:ACT'] || 0) + (bg.doctors[0]?.branchActual || 0);
      fCtx['SUM:B:TGT'] = (fCtx['SUM:B:TGT'] || 0) + (bg.doctors[0]?.branchTarget || 0);
   });
-  groups.forEach(g => { if(g.columns) g.columns.forEach(col => totalVals.push(fmtCell({ mode: col.isCalculated ? 'cumulative' : col.displayMode, cur: fCtx['SUM:'+g.id+':'+col.id+':cur']||0, total: fCtx['SUM:'+g.id+':'+col.id+':total']||0, conv: fCtx['SUM:'+g.id+':'+col.id+':conv']||0 })) ); });
   let fCur = template.branchFooterCurFormula ? evaluateSbFormula(template.branchFooterCurFormula, fCtx) : fCtx['SUM:B:CUR'];
   let fTot = template.branchFooterTotalFormula ? evaluateSbFormula(template.branchFooterTotalFormula, fCtx) : fCtx['SUM:B:ACT'];
   let fConv = template.branchFooterConvFormula ? evaluateSbFormula(template.branchFooterConvFormula, fCtx) : fCtx['SUM:B:TGT'];
-  totalVals.push('(' + fCur + ')(' + fTot + ')(' + fConv + ')');
-  const totRow = ws.addRow(totalVals); totRow.eachCell(cell => applyStyle(cell, totalStyle));
-  ws.getColumn(1).width = 6; ws.getColumn(2).width = 22;
-  for (let i = 3; i < totalCols; i++) ws.getColumn(i).width = 13;
-  ws.getColumn(totalCols).width = 20;
+  const footer = '(' + fCur + ')(' + fTot + ')(' + fConv + ')';
+  if (sectioned) {
+    // each branch already has its own column totals; the last line is the all-branch Cur/Actual/Target
+    ws.addRow([]);
+    const grand = ws.addRow([...Array(totalCols - 2).fill(''), 'Total', footer]);
+    for (let c = 1; c <= totalCols; c++) applyStyle(grand.getCell(c), { font: { bold: true, size: 11 }, alignment: { horizontal: 'center', vertical: 'middle' }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD6DCE4' } } });
+    ws.getRow(4).height = 76;
+    ws.pageSetup = { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  } else {
+    const totRow = ws.addRow(['', 'Total', ...columnTotals(fCtx), footer]); totRow.eachCell(cell => applyStyle(cell, totalStyle));
+  }
+  ws.getColumn(1).width = 6; ws.getColumn(2).width = sectioned ? 26 : 22;
+  for (let i = 3; i < totalCols; i++) ws.getColumn(i).width = sectioned ? 11 : 13;
+  ws.getColumn(totalCols).width = sectioned ? 28 : 20;
   return await sbWb.xlsx.writeBuffer();
 };
 

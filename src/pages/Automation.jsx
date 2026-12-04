@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { db } from '../firebase/config';
 import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { Save, Loader2, CheckCircle2, AlertCircle, Send, Plus, Trash2 } from 'lucide-react';
-import { DEFAULT_AUTOMATION, reportTypeLabel, parseNames, fileSlots, parseRecipients, branchNameError, recipientsFor, reportUsesBranch } from '../utils/automationShared';
+import { DEFAULT_AUTOMATION, reportTypeLabel, parseNames, fileSlots, parseRecipients, branchNameError, recipientsFor, reportUsesBranch, isCombined } from '../utils/automationShared';
 import AddReportsPanel from '../components/AddReportsPanel';
 
 const STATE_COLORS = { sent: 'var(--success)', saved: 'var(--success)', error: 'var(--error)', failed: 'var(--error)' };
@@ -92,10 +92,13 @@ export default function Automation() {
       if (r.enabled && filtersNeeded && slots.some((slot, i) => !slot.optional && !fileMatches[i])) return fail(`${t.name}: enter a file name filter for each file it reads.`);
       const excludedBranches = (r.excludedBranches || []).filter(id => branches.some(b => b.id === id));
       const report = { enabled: !!r.enabled, recipients: valid, fileMatches, excludedBranches };
+      if (t.type === 'scoreboard') report.combineBranches = !!r.combineBranches;
       if (report.enabled) {
         const used = branches.filter(b => reportUsesBranch(report, b));
         if (branches.length && !used.length) return fail(`${t.name}: select at least one branch, or turn the report off.`);
-        const silent = (branches.length ? used : [null]).filter(b => !recipientsFor(report, b).length);
+        const combined = isCombined(t, report, branches);
+        if (combined && !valid.length) return fail(`${t.name}: the combined report goes only to "Numbers for the combined report". Add at least one.`);
+        const silent = combined ? [] : (branches.length ? used : [null]).filter(b => !recipientsFor(report, b).length);
         if (silent.length) return fail(`${t.name}: no WhatsApp number${branches.length ? ` for ${silent.map(b => b.name).join(', ')}` : ''}. Add numbers to the report or to the branch.`);
       }
       if (t.type === 'consultation_schedule') report.doctors = parseNames(r.doctorsText);
@@ -121,6 +124,7 @@ export default function Automation() {
   const dailyMessages = automated.reduce((total, t) => {
     const r = form.reports[t.id];
     const shared = parseRecipients(r.recipientsText).valid;
+    if (isCombined(t, r, form.branches)) return total + (form.branches.some(b => reportUsesBranch(r, b)) ? shared.length : 0);
     const targets = form.branches.length ? form.branches.filter(b => reportUsesBranch(r, b)) : [null];
     return total + targets.reduce((n, b) => n + recipientsFor({ recipients: shared }, { recipients: parseRecipients(b?.recipientsText).valid }).length, 0);
   }, 0);
@@ -235,6 +239,15 @@ export default function Automation() {
                       ))}
                     </div>
                   )}
+                  {t.type === 'scoreboard' && form.branches.length > 0 && (
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}>
+                        <input type="checkbox" style={{ width: 'auto' }} checked={!!r.combineBranches} onChange={e => setReport(t.id, { combineBranches: e.target.checked })} />
+                        Combine the selected branches into one report
+                      </label>
+                      <p style={hint}>One file with the branches one below the other, sent once every selected branch folder has its Excel. Branch WhatsApp numbers do not receive it.</p>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                     {slots.map((slot, i) => (
                       <div className="form-group" key={i}>
@@ -252,7 +265,7 @@ export default function Automation() {
                     )}
                   </div>
                   <div className="form-group">
-                    <label>Numbers for all selected branches ({count})</label>
+                    <label>{isCombined(t, r, form.branches) ? 'Numbers for the combined report' : 'Numbers for all selected branches'} ({count})</label>
                     <textarea rows={5} value={r.recipientsText || ''} onChange={e => setReport(t.id, { recipientsText: e.target.value })} placeholder={'One per line\n98765 43210\n+971 50 123 4567'} />
                     <p style={hint}>For people who need every branch, e.g. management. 10-digit numbers are treated as Indian (+91); use + and the country code for others.</p>
                   </div>

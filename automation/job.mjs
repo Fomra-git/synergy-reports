@@ -8,7 +8,7 @@ import { buildDailyPatientMasterWorkbook } from '../src/utils/dailyPatientMaster
 import { buildAllDoctorsScheduleWorkbook } from '../src/utils/consultationSchedule.js';
 import { createTemplateReports } from '../src/utils/templateReports.js';
 import { getSecondaryFiles, mergeMultiFileData } from '../src/utils/multiFileMerge.js';
-import { DEFAULT_AUTOMATION, filesNeeded, branchNameError, recipientsFor, reportUsesBranch } from '../src/utils/automationShared.js';
+import { DEFAULT_AUTOMATION, filesNeeded, branchNameError, recipientsFor, reportUsesBranch, isCombined } from '../src/utils/automationShared.js';
 
 export const MAX_ATTEMPTS = 3;
 const SETTLE_MS = 2 * 60 * 1000; // a file must be unchanged this long, so a half-synced upload is not read
@@ -44,11 +44,34 @@ const DOCTOR_BUILDERS = {
   daily_patient_master: [buildDailyPatientMasterWorkbook, 'days'],
 };
 
-// settings: the report's automation settings; renderChart: draws chart images (see chart.mjs)
-export async function generateReport(template, filePaths, { settings = {}, renderChart = async () => null } = {}) {
+// Rows of one report from its file(s): the master file, joined with any extra files the template defines.
+function readReportRows(template, filePaths) {
   const [primary, ...others] = filePaths.map(p => readMasterRows(fs.readFileSync(p)));
   if (!primary.length) throw new Error('The master file has no data rows.');
+  const extra = getSecondaryFiles(template);
+  return extra.length ? mergeMultiFileData(primary, extra, others, template.firstFileLabel) : primary;
+}
+
+// One Score Board for several branches. sources: [{ branch: folder name, files: [paths] }]
+export async function generateCombinedScoreboard(template, sources) {
+  const owner = new Map(); // row contents -> branch folder it came from
+  const rows = sources.flatMap(({ branch, files }) => {
+    let own;
+    try { own = readReportRows(template, files); } catch (err) { throw new Error(`${branch}: ${err.message}`); }
+    const keys = own.map(row => JSON.stringify(row));
+    const other = keys.map(k => owner.get(k)).find(Boolean);
+    if (other) throw new Error(`The files in ${other} and ${branch} contain the same rows, which would be counted twice. Upload only each branch's own data.`);
+    keys.forEach(k => owner.set(k, branch));
+    return own.map(row => ({ ...row, __branchFolder: branch }));
+  });
+  return Buffer.from(await generateScoreboardReport(rows, template, { combined: true }));
+}
+
+// settings: the report's automation settings; renderChart: draws chart images (see chart.mjs)
+export async function generateReport(template, filePaths, { settings = {}, renderChart = async () => null } = {}) {
   if (DOCTOR_BUILDERS[template.type]) {
+    const [primary, ...others] = filePaths.map(p => readMasterRows(fs.readFileSync(p)));
+    if (!primary.length) throw new Error('The master file has no data rows.');
     const [build, list] = DOCTOR_BUILDERS[template.type];
     // a second file of Daily Doctor Engagement is the separate unavailability / leave file
     const all = primary.concat(...others.map(file => file.map(r => ({ ...r, __unavail: true }))));
@@ -56,8 +79,7 @@ export async function generateReport(template, filePaths, { settings = {}, rende
     if (!report[list].length) throw new Error('No data for this report in the file. Check the column mapping and filters in the template.');
     return Buffer.from(buffer);
   }
-  const extra = getSecondaryFiles(template);
-  const rows = extra.length ? mergeMultiFileData(primary, extra, others, template.firstFileLabel) : primary;
+  const rows = readReportRows(template, filePaths);
   if (template.type === 'scoreboard') return Buffer.from(await generateScoreboardReport(rows, template));
   if (template.type === 'fitness_scoreboard') return Buffer.from(await generateFitnessScoreboardReport(rows, template));
   if (template.type === 'consultation_schedule') {
@@ -75,6 +97,7 @@ export async function generateReport(template, filePaths, { settings = {}, rende
  * options: { driveFolder, config, getTemplate(id), whatsapp: { upload, send }, renderChart, state, saveState(), log(), now, ignoreTime, dryRun }
  * Folders: <driveFolder>/<date>/<branch>/ holds the uploaded files, .../<branch>/Reports/ the generated ones.
  * Every enabled report runs once per branch it applies to. With no branches configured, the dated folder is used.
+ * A combined Score Board instead runs once, after every selected branch folder has its file.
  * Returns { date, reports: { "templateId" or "templateId|branchId": { name, state, message } } }.
  */
 export async function runOnce({ driveFolder, config, getTemplate, whatsapp, renderChart, state, saveState, log, now = new Date(), ignoreTime = false, dryRun = false }) {
@@ -97,15 +120,16 @@ export async function runOnce({ driveFolder, config, getTemplate, whatsapp, rend
   const due = ignoreTime || now.getHours() * 60 + now.getMinutes() >= h * 60 + m;
   const today = (state[date] ||= {});
 
-  const jobs = Object.entries(cfg.reports || {}).filter(([, s]) => s.enabled).flatMap(([id, settings]) => (
-    branches.length
-      ? branches.filter(b => reportUsesBranch(settings, b)).map(branch => ({ id, settings, branch, key: `${id}|${branch.id}` }))
-      : [{ id, settings, branch: null, key: id }]
-  ));
+  const jobs = Object.entries(cfg.reports || {}).filter(([, s]) => s.enabled).flatMap(([id, settings]) => {
+    if (!branches.length) return [{ id, settings, branch: null, key: id }];
+    const used = branches.filter(b => reportUsesBranch(settings, b));
+    if (settings.combineBranches) return used.length ? [{ id, settings, branch: null, merge: used, key: id }] : [];
+    return used.map(branch => ({ id, settings, branch, key: `${id}|${branch.id}` }));
+  });
   const templates = new Map(); // each template is read once, however many branches use it
   const loadTemplate = async (id) => { if (!templates.has(id)) templates.set(id, await getTemplate(id)); return templates.get(id); };
 
-  for (const { id, settings, branch, key } of jobs) {
+  for (const { id, settings, branch, merge, key } of jobs) {
     const entry = (today[key] ||= { sent: {}, attempts: {} });
     const folder = branch ? path.join(dayFolder, branch.name.trim()) : dayFolder;
     const label = () => [entry.name || id, branch?.name.trim()].filter(Boolean).join(' - ');
@@ -120,11 +144,25 @@ export async function runOnce({ driveFolder, config, getTemplate, whatsapp, rend
       const template = await loadTemplate(id);
       if (!template) { set('error', 'Template was deleted. Open the Automation page and click Save Settings.'); continue; }
       entry.name = template.name || 'Report';
+      if (merge && !isCombined(template, settings, merge)) { set('error', 'Only Score Board reports can be combined. Open the Automation page and click Save Settings.'); continue; }
 
-      const found = findMasterFiles(folder, filesNeeded(template, settings.fileMatches), settings.fileMatches, now.getTime());
-      if (!found.files) { set(found.error ? 'error' : 'waiting', found.error || found.waiting); continue; }
+      const count = filesNeeded(template, settings.fileMatches);
+      const search = (dir) => findMasterFiles(dir, count, settings.fileMatches, now.getTime());
+      let build;
+      if (merge) {
+        const found = merge.map(b => ({ branch: b.name.trim(), ...search(path.join(dayFolder, b.name.trim())) }));
+        const problems = found.filter(f => f.error);
+        const missing = found.filter(f => f.waiting);
+        if (problems.length) { set('error', problems.map(f => `${f.branch}: ${f.error}`).join(' | ')); continue; }
+        if (missing.length) { set('waiting', missing.map(f => `${f.branch}: ${f.waiting}`).join(' | ')); continue; }
+        build = () => generateCombinedScoreboard(template, found.map(f => ({ branch: f.branch, files: f.files.map(x => x.full) })));
+      } else {
+        const found = search(folder);
+        if (!found.files) { set(found.error ? 'error' : 'waiting', found.error || found.waiting); continue; }
+        build = () => generateReport(template, found.files.map(f => f.full), { settings, renderChart });
+      }
 
-      const buffer = await generateReport(template, found.files.map(f => f.full), { settings, renderChart });
+      const buffer = await build();
       const filename = `${label().replace(/[^a-zA-Z0-9]+/g, '_')}_${date}.xlsx`;
       const outDir = path.join(folder, 'Reports');
       fs.mkdirSync(outDir, { recursive: true });

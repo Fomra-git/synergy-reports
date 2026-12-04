@@ -50,6 +50,9 @@ export function branchNameError(name, others = []) {
 // Numbers that get one report of one branch: the report's own numbers (all its branches) plus the branch's numbers.
 export const recipientsFor = (report, branch) => [...new Set([...(report?.recipients || []), ...(branch?.recipients || [])])];
 export const reportUsesBranch = (report, branch) => !(report?.excludedBranches || []).includes(branch.id);
+// Score Boards can be merged: one file for all selected branches, sent to the report's own numbers only
+// (a branch's numbers must not receive the other branches' figures).
+export const isCombined = (template, report, branches = []) => template?.type === 'scoreboard' && !!report?.combineBranches && branches.length > 0;
 
 // "98765 43210" -> "919876543210" (WhatsApp wants country code + number, digits only). Returns '' when invalid.
 export function normalizePhone(raw) {
