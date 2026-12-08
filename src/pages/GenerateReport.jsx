@@ -608,7 +608,7 @@ export default function GenerateReport() {
                        <p style={{ fontWeight: '600' }}>{template.name}</p>
                        <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                          {template.type === 'doctor_daily_engagement'
-                           ? 'Daily doctor engagement, doctor wise (engagement, unavailable slots, leave days)'
+                           ? 'Daily doctor engagement, doctor wise (engagement, idle time, leave days)'
                            : template.type === 'daily_patient_master'
                            ? 'Daily patient master (patients x hourly slots, one sheet per day)'
                            : template.type === 'doctor_engagement'

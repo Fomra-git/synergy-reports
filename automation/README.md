@@ -57,8 +57,8 @@ Keep them only on this PC. Both are excluded from Git.
 3. `npm run automation -- --now` sends it for real.
 4. Add the other numbers, then run `powershell -ExecutionPolicy Bypass -File automation\install-task.ps1`.
 
-A report already sent today is not sent again to the same number; numbers added later receive it from the next day
-(or run `npm run automation -- --retry --now`, which sends only to numbers that have not received it).
+A report already sent today is not sent again to the same number. Numbers added later the same day receive it on
+the next run (after the send time), built from the Excel then in the folder.
 
 ## Sending several reports
 - On the Automation page click **Add Reports**, tick several, and add them. Untick branches a report does not apply to,

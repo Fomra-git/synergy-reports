@@ -139,7 +139,9 @@ export async function runOnce({ driveFolder, config, getTemplate, whatsapp, rend
       log(`${name}: ${status} - ${message}`);
     };
     try {
-      if (entry.done && !dryRun) { result.reports[key] = entry.done; continue; }
+      // A finished report runs again only for numbers added after it was sent.
+      const unserved = recipientsFor(settings, branch).some(to => !entry.sent[to] && (entry.attempts[to] || 0) < MAX_ATTEMPTS);
+      if (entry.done && !dryRun && !(unserved && due)) { result.reports[key] = entry.done; continue; }
       if (!due) { set('waiting', `Scheduled for ${cfg.runTime}`); continue; }
       const template = await loadTemplate(id);
       if (!template) { set('error', 'Template was deleted. Open the Automation page and click Save Settings.'); continue; }

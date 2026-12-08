@@ -79,7 +79,9 @@ export function parseTimesInMinutes(raw) {
   const out = [];
   const re = /(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?/gi;
   let m;
-  while ((m = re.exec(String(raw))) !== null) {
+  // CSV exports put a narrow no-break space before AM/PM; read without UTF-8 it arrives as "â¯" and would hide the PM.
+  const text = String(raw).replace(/\u00e2[\u0080\u20ac]\u00af/g, ' ');
+  while ((m = re.exec(text)) !== null) {
     let h = parseInt(m[1], 10);
     const min = parseInt(m[2], 10);
     if (m[3]) {

@@ -44,7 +44,7 @@ const COLUMN_FIELDS = [
   { key: 'checkInCol',   label: 'Check-in time column *',   hint: 'Appointment start. Used to find missed check-ins; engaged time comes from the treatment category.' },
   { key: 'checkOutCol',  label: 'Check-out time column',    hint: 'A missed check-in or check-out red-flags the day.' },
   { key: 'treatmentCol', label: 'Treatment column *',       hint: 'Mapped to the treatment categories, which set the engaged minutes.' },
-  { key: 'patientCol',   label: 'Patient column (optional)', hint: 'Shown in the deviation table below each doctor.' },
+  { key: 'patientCol',   label: 'Patient column (optional)', hint: 'Helps tell appointment rows from leave rows.' },
   { key: 'dateCol',      label: 'Date column (optional)',   hint: 'Leave empty if the date is part of the check-in column.' },
   { key: 'branchCol',    label: 'Branch column (optional)', hint: 'Shown in the report title.' },
 ];
@@ -235,7 +235,7 @@ export default function DoctorDailyEngagementDesigner() {
               <button onClick={() => navigate('/templates')} className="btn-secondary" style={{ padding: '8px', borderRadius: '50%', background: 'var(--glass-bg)', border: '1px solid var(--border)' }}><ArrowLeft size={18} /></button>
               <CalendarClock size={32} color="var(--primary)" /> Daily Doctor Engagement (Doctor Wise)
             </h1>
-            <p className="page-description">Upload one or many Excel files that share the doctor name. For every doctor the report plots, date by date, the in-clinic engagement duration, the unavailable time slots and the leave days, based on the doctor's shift timings.</p>
+            <p className="page-description">Upload one or many Excel files that share the doctor name. For every doctor the report plots, date by date, the engagement duration (including unavailable time within the shift), the idle time and the leave days, based on the doctor's shift timings.</p>
           </div>
           <div style={{ display: 'flex', gap: '12px' }}>
             {selectedTemplateId && (
@@ -308,7 +308,7 @@ export default function DoctorDailyEngagementDesigner() {
 
           <div style={{ padding: '14px', background: 'var(--glass-subtle)', border: '1px solid var(--border)', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <p style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', color: 'var(--secondary)' }}>Unavailability / Leave Columns</p>
-            <p style={{ fontSize: '10px', color: 'var(--text-muted)' }}>For a file that lists when a doctor is not available. Rows without a check-in time are read as unavailability. A row with a date but no from/to time, or a reason containing "leave", counts as a leave day.</p>
+            <p style={{ fontSize: '10px', color: 'var(--text-muted)' }}>For a file that lists when a doctor is not available. Rows without a check-in time are read as unavailability. A row with a date but no from/to time, or a reason containing "leave" or "holiday", is leave. Other unavailable time inside the shift counts as engaged.</p>
             <div>
               <button onClick={() => unavailFileRef.current?.click()} className="btn-secondary" style={{ padding: '8px 14px', fontSize: '11px', gap: '6px', width: '100%' }}>
                 <Upload size={12} /> Load Separate Leave Sample File
@@ -398,7 +398,7 @@ export default function DoctorDailyEngagementDesigner() {
               <input type="checkbox" checked={formData.autoLeave !== false} onChange={e => setField('autoLeave', e.target.checked)} />
               Treat a working day with no appointments as a leave day
             </label>
-            <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '8px' }}>Doctors not listed use the default shift. Sundays are weekly off. Engagement and unavailable slots are counted inside the shift only.</p>
+            <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '8px' }}>Doctors not listed use the default shift. Sundays are weekly off. Appointments and unavailable time are counted inside the shift only.</p>
           </div>
 
           <div className="glass" style={{ padding: '20px' }}>
@@ -450,13 +450,12 @@ export default function DoctorDailyEngagementDesigner() {
           <div className="glass" style={{ padding: '20px' }}>
             <p style={{ fontSize: '12px', fontWeight: '700', textTransform: 'uppercase', marginBottom: '10px' }}>Output Preview</p>
             <div style={{ fontSize: '12px', fontFamily: 'monospace', lineHeight: 1.8, color: 'var(--text-muted)' }}>
-              <div>Summary sheet: all doctors (present / leave days, engaged, unavailable, idle, %, red-flag days, deviations)</div>
+              <div>Summary sheet: all doctors (present / leave days, engaged, idle, %, red-flag days, deviations)</div>
               <div>One sheet per doctor:</div>
-              <div>Date | Day | Status | Shift | Appts | Engaged | Unavailable slots | Unavail. | Idle | % | Notes</div>
+              <div>Date | Day | Status | Shift | Engaged | Idle | % | Notes</div>
               <div style={{ color: 'var(--text-main)' }}>02/04/2026 | Thu | Present | 9:00 AM - 6:00 PM | 12 | 5:15 | 1:00 PM - 2:00 PM (Lunch) | 1:00 | 2:45 | 65.6%</div>
               <div style={{ color: 'var(--text-main)' }}>03/04/2026 | Fri | Leave</div>
-              <div style={{ marginTop: '8px' }}>A day with a missed check-in / check-out is red with a note. Below each doctor: check-in / check-out deviations only</div>
-              <div>Date | Day | Patient | Treatment | Check-in | Check-out | Deviation | Category | Engaged (min)</div>
+              <div style={{ marginTop: '8px' }}>A day with a missed check-in / check-out is red with a note.</div>
             </div>
           </div>
         </div>
