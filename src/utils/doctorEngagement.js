@@ -2,7 +2,8 @@
 //
 // For every doctor in the uploaded (branch) file, one table per doctor – placed side by side on a single sheet –
 // showing how much of the doctor's fixed working day (default 8 hrs) was spent with appointments in the clinic.
-//   Engaged time per day = union of all (check-in → check-out) intervals of that doctor's appointments that day
+//   Engaged time per day = union of all (check-in → check-in + appointment length) intervals of that doctor's
+//                          appointments that day. The check-out time is not used.
 //                          (overlapping appointments are not double counted, capped at the daily working hours).
 //   Sundays are holidays: they are not listed and not part of the available time.
 // Self-contained: only re-uses the generic date/time/filter helpers of the Doctor Schedule util (read-only import).
@@ -24,6 +25,7 @@ const getVal = (row, col) => {
 };
 
 export const DEFAULT_DAILY_HOURS = 8;
+export const DEFAULT_APPT_MINUTES = 45;
 
 // Minutes → "H:MM" text for notes.
 const fmtHM = (mins) => `${Math.floor(mins / 60)}:${pad(Math.round(mins % 60))}`;
@@ -60,7 +62,7 @@ function unionMinutes(intervals) {
 export function buildDoctorEngagement(allRows, template, monthKey, range) {
   const rows = applyGlobalFilters(allRows, template);
   const dailyMin = Math.max(30, Math.round((parseFloat(template.dailyHours) || DEFAULT_DAILY_HOURS) * 60));
-  const defaultDur = Math.max(0, parseInt(template.defaultDurationMin, 10) || 0); // only for appointments without a check-out time
+  const apptMin = parseInt(template.defaultDurationMin, 10) > 0 ? parseInt(template.defaultDurationMin, 10) : DEFAULT_APPT_MINUTES;
   const dateSource = template.dateCol || template.checkInCol;
 
   // Pass 1: pick the month (latest in file unless chosen)
@@ -103,25 +105,10 @@ export function buildDoctorEngagement(allRows, template, monthKey, range) {
     const inTimes = parseTimesInMinutes(getVal(r, template.checkInCol));
     if (!inTimes.length) { doc.noTime++; return; }
     const start = inTimes[0];
-    // Engaged time = check-out minus check-in. Check-out: dedicated column, else the second time inside the check-in cell.
-    let end;
-    if (template.checkOutCol) {
-      const outTimes = parseTimesInMinutes(getVal(r, template.checkOutCol));
-      end = outTimes.length ? outTimes[outTimes.length - 1] : undefined;
-    } else if (inTimes.length > 1) {
-      end = inTimes[1];
-    }
-
     if (!doc.byDay.has(day)) doc.byDay.set(day, { intervals: [], appts: 0 });
     const slot = doc.byDay.get(day);
     slot.appts++;
-    if (end === undefined) {
-      if (defaultDur > 0) slot.intervals.push([start, start + defaultDur]); else doc.noEnd++;
-    } else if (end <= start) {
-      doc.invalid++;
-    } else {
-      slot.intervals.push([start, end]);
-    }
+    slot.intervals.push([start, start + apptMin]); // engaged time is taken from the check-in time only
   });
 
   const list = [...doctors.values()]
@@ -248,13 +235,11 @@ function renderDailySheet(wb, rep, template) {
   // Notes
   let nr = ws.rowCount + 2;
   const note = (txt) => { ws.getCell(nr, 1).value = txt; ws.getCell(nr, 1).font = { italic: true, size: 9, color: { argb: 'FFB71C1C' } }; nr++; };
-  ws.getCell(nr, 1).value = 'Engaged = check-out time minus check-in time of each appointment (overlaps counted once, max ' + fmtHM(dailyMin) + ' per day). Idle = working time minus engaged. Colour: green ≥ 75%, yellow 50-75%, red < 50%.';
+  ws.getCell(nr, 1).value = 'Engaged = ' + apptMin + ' minutes from the check-in time of each appointment; check-out is not used (overlaps counted once, max ' + fmtHM(dailyMin) + ' per day). Idle = working time minus engaged. Colour: green ≥ 75%, yellow 50-75%, red < 50%.';
   ws.getCell(nr, 1).font = { size: 9, bold: true }; nr++;
   doctors.forEach(d => {
     if (d.sundayAppts) note(`${d.name}: ${d.sundayAppts} appointment(s) on Sundays were ignored.`);
     if (d.noTime) note(`${d.name}: ${d.noTime} row(s) have no readable check-in time and are not counted.`);
-    if (d.noEnd) note(`${d.name}: ${d.noEnd} appointment(s) have no check-out time - not counted in engaged time.`);
-    if (d.invalid) note(`${d.name}: ${d.invalid} appointment(s) have a check-out earlier than check-in - not counted in engaged time.`);
     if (d.cappedDays) note(`${d.name}: engaged time was capped at ${fmtHM(dailyMin)} on ${d.cappedDays} day(s).`);
   });
 

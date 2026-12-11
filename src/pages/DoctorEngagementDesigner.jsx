@@ -16,7 +16,7 @@ const DEFAULT_FORM = {
   checkOutCol: '',
   branchCol: '',
   dailyHours: 8,
-  defaultDurationMin: 0,
+  defaultDurationMin: 45,
   globalFilters: [], // [{ id, conditionCol, operator, conditionVals[] }] applied to every row before the report is built
 };
 
@@ -29,8 +29,7 @@ const FILTER_OPERATORS = [
 
 const COLUMN_FIELDS = [
   { key: 'doctorCol',   label: 'Doctor column *',          hint: 'One table per doctor found in this column is created on the sheet.' },
-  { key: 'checkInCol',  label: 'Check-in time column *',   hint: 'Start of the appointment. Also used for the date if no date column is set.' },
-  { key: 'checkOutCol', label: 'Check-out time column',    hint: 'End of the appointment. Engaged time = check-out minus check-in. If empty, a second time inside the check-in cell is used.' },
+  { key: 'checkInCol',  label: 'Check-in time column *',   hint: 'Engaged time is counted from this time only. Also used for the date if no date column is set.' },
   { key: 'branchCol',   label: 'Branch column (optional)', hint: 'Branch name is shown in brackets in the report header.' },
   { key: 'dateCol',     label: 'Date column (optional)',   hint: 'Leave empty if the date is part of the check-in column.' },
 ];
@@ -97,6 +96,7 @@ export default function DoctorEngagementDesigner() {
     if (!formData.name.trim()) return err('Template name is required.');
     if (!formData.doctorCol || !formData.checkInCol) return err('Doctor and Check-in time columns are required.');
     if (!(parseFloat(formData.dailyHours) > 0)) return err('Working hours per day must be greater than 0.');
+    if (!(parseInt(formData.defaultDurationMin, 10) > 0)) return err('Engaged minutes per appointment must be greater than 0.');
     setIsSaving(true);
     try {
       const payload = { ...formData, dailyHours: parseFloat(formData.dailyHours) || 8, defaultDurationMin: Math.max(0, parseInt(formData.defaultDurationMin, 10) || 0), type: 'doctor_engagement', masterHeaders, masterColumnValues, updatedAt: new Date().toISOString() };
@@ -287,9 +287,9 @@ export default function DoctorEngagementDesigner() {
             <p style={{ fontSize: '12px', fontWeight: '700', textTransform: 'uppercase', marginBottom: '14px' }}>Working Time</p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '14px' }}>
               <div className="form-group"><label>Working hours per doctor per day</label><input type="number" min="1" step="0.5" value={formData.dailyHours} onChange={e => setField('dailyHours', e.target.value)} /></div>
-              <div className="form-group"><label>Length if check-out is missing, minutes (0 = ignore)</label><input type="number" min="0" step="5" value={formData.defaultDurationMin} onChange={e => setField('defaultDurationMin', e.target.value)} /></div>
+              <div className="form-group"><label>Engaged minutes per appointment</label><input type="number" min="1" step="5" value={formData.defaultDurationMin} onChange={e => setField('defaultDurationMin', e.target.value)} /></div>
             </div>
-            <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px' }}>Engaged time = check-out minus check-in of each appointment. Overlapping appointments are counted once, a day is capped at the working hours, and Sundays are holidays. The length above is used only for appointments with no check-out time; with 0 they are counted as appointments but add no engaged time. The report has one sheet per month.</p>
+            <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px' }}>Each appointment counts these minutes from its check-in time; the check-out time is not used. Overlapping appointments are counted once, a day is capped at the working hours, and Sundays are holidays. The report has one sheet per month.</p>
           </div>
 
           <div className="glass" style={{ padding: '20px' }}>

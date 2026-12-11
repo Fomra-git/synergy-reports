@@ -42,7 +42,6 @@ const FILTER_OPERATORS = [
 const COLUMN_FIELDS = [
   { key: 'doctorCol',    label: 'Doctor column *',          hint: 'The common key in every uploaded file. One sheet per doctor.' },
   { key: 'checkInCol',   label: 'Check-in time column *',   hint: 'Appointment start. Used to find missed check-ins; engaged time comes from the treatment category.' },
-  { key: 'checkOutCol',  label: 'Check-out time column',    hint: 'A missed check-in or check-out red-flags the day.' },
   { key: 'treatmentCol', label: 'Treatment column *',       hint: 'Mapped to the treatment categories, which set the engaged minutes.' },
   { key: 'patientCol',   label: 'Patient column (optional)', hint: 'Helps tell appointment rows from leave rows.' },
   { key: 'dateCol',      label: 'Date column (optional)',   hint: 'Leave empty if the date is part of the check-in column.' },
@@ -369,7 +368,7 @@ export default function DoctorDailyEngagementDesigner() {
               <label style={{ fontSize: '11px' }}>Minutes for a treatment that matches no category (only used when no categories are defined; otherwise such treatments are skipped)</label>
               <input type="number" min="0" value={formData.defaultDurationMin} onChange={e => setField('defaultDurationMin', e.target.value)} />
             </div>
-            <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px' }}>Engaged time = the minutes of each appointment's category, whatever the check-in and check-out times are. A category with no mapped treatments matches any treatment containing its name.</p>
+            <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px' }}>Engaged time = each appointment from its check-in time for the minutes of its category; the check-out time is not used. Each appointment adds its full minutes, even when patients are seen at the same time. A category with no mapped treatments matches any treatment containing its name.</p>
           </div>
 
           <div className="glass" style={{ padding: '20px' }}>
@@ -450,12 +449,12 @@ export default function DoctorDailyEngagementDesigner() {
           <div className="glass" style={{ padding: '20px' }}>
             <p style={{ fontSize: '12px', fontWeight: '700', textTransform: 'uppercase', marginBottom: '10px' }}>Output Preview</p>
             <div style={{ fontSize: '12px', fontFamily: 'monospace', lineHeight: 1.8, color: 'var(--text-muted)' }}>
-              <div>Summary sheet: all doctors (present / leave days, engaged, idle, %, red-flag days, deviations)</div>
+              <div>Summary sheet: all doctors (present / leave days, engaged, idle, %, red-flag days, missing check-ins)</div>
               <div>One sheet per doctor:</div>
               <div>Date | Day | Status | Shift | Engaged | Idle | % | Notes</div>
-              <div style={{ color: 'var(--text-main)' }}>02/04/2026 | Thu | Present | 9:00 AM - 6:00 PM | 12 | 5:15 | 1:00 PM - 2:00 PM (Lunch) | 1:00 | 2:45 | 65.6%</div>
+              <div style={{ color: 'var(--text-main)' }}>02/04/2026 | Thu | Present | 9:00 AM - 6:00 PM | 6:15 | 2:45 | 69.4%</div>
               <div style={{ color: 'var(--text-main)' }}>03/04/2026 | Fri | Leave</div>
-              <div style={{ marginTop: '8px' }}>A day with a missed check-in / check-out is red with a note.</div>
+              <div style={{ marginTop: '8px' }}>A day with an appointment missing its check-in time is red with a note.</div>
             </div>
           </div>
         </div>

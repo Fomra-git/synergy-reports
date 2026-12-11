@@ -1,12 +1,13 @@
 // Daily Doctor Engagement report, doctor wise ("doctor_daily_engagement" template type).
 //
 // Works on ONE or MANY uploaded Excel files (all rows are merged first); the doctor name is the common key.
-//   Appointment rows  : doctor + date + treatment (+ check-in / check-out)
+//   Appointment rows  : doctor + date + treatment + check-in (the check-out time is not used)
 //   Unavailability rows: doctor + date + from/to time (+ reason)      -> counted as engaged time
 //                        (a row with a date but no from/to time, or a leave / holiday reason, is leave: never engaged)
-// Engaged time = the fixed minutes of each appointment's treatment category (not measured from the clock)
-//                + the unavailable time inside the doctor's shift. A missed check-in and/or check-out red-flags that
-// day with a note. Every doctor gets a sheet with one line per date.
+// Engaged time = the minutes of each appointment's treatment category, counted from its check-in time (the part after
+//                the shift end is dropped), plus the unavailable time inside the doctor's shift. Every appointment
+//                adds its full minutes, even when patients are seen at the same time.
+// An appointment without a check-in time is not counted and red-flags that day with a note. Every doctor gets a sheet with one line per date.
 // A Summary sheet compares all doctors.
 import ExcelJS from 'exceljs';
 import { parseDateKey, parseTimesInMinutes, applyGlobalFilters, formatDateKey, formatMonthKey } from './consultationSchedule.js';
@@ -45,16 +46,7 @@ function merge(intervals) {
 const total = (iv) => iv.reduce((n, [s, e]) => n + (e - s), 0);
 const clip = (iv, lo, hi) => iv.map(([s, e]) => [Math.max(s, lo), Math.min(e, hi)]).filter(([s, e]) => e > s);
 
-// Check-in / check-out problem of one appointment: { type, text }, or null when both are recorded correctly.
-// Without a check-out column in the template, only the check-in can be checked.
-function timeDeviation(start, end, hasCheckOutCol) {
-  if (start === undefined && end === undefined && hasCheckOutCol) return { type: 'both', text: 'Check-in and check-out not recorded' };
-  if (start === undefined) return { type: 'in', text: 'Check-in not recorded' };
-  if (end === undefined) return hasCheckOutCol ? { type: 'out', text: 'Check-out not recorded' } : null;
-  if (end <= start) return { type: 'invalid', text: 'Check-out is not after check-in' };
-  return null;
-}
-const FLAG_LABELS = { both: 'missed both check-in and check-out', in: 'missed check-in', out: 'missed check-out', invalid: 'check-out not after check-in', nocat: 'not counted - treatment category missing' };
+const FLAG_LABELS = { in: 'not counted - check-in time missing', nocat: 'not counted - treatment category missing' };
 const flagNote = (flags) => Object.keys(FLAG_LABELS).filter(k => flags[k]).map(k => `${flags[k]} appointment(s) ${FLAG_LABELS[k]}`).join('; ');
 
 // The category of a treatment: first the treatments mapped to a category (exact, ignoring case / brackets / spacing),
@@ -149,17 +141,13 @@ export function buildDoctorDaily(allRows, template, monthKey) {
     if (!doctorKey(name)) return;
     if (isApptRow(r, template)) {
       const ins = parseTimesInMinutes(getVal(r, template.checkInCol));
-      const outs = template.checkOutCol ? parseTimesInMinutes(getVal(r, template.checkOutCol)) : ins.slice(1, 2);
       const dk = parseDateKey(getVal(r, dateSrc)) || (template.dateCol ? null : parseDateKey(getVal(r, template.checkOutCol)));
       if (monthKey && (!dk || dk.slice(0, 7) !== monthKey)) return;
       const start = ins[0];
-      const end = outs.length ? outs[outs.length - 1] : undefined;
-      // Only appointments inside the doctor's shift count: visits (e.g. house visits) in non-clinical hours are
-      // ignored completely, including their check-in / check-out deviations. Rows with no time at all are kept.
+      // Only appointments checked in inside the doctor's shift count: visits (e.g. house visits) in non-clinical
+      // hours are ignored completely. Rows with no check-in time are kept, to be red-flagged.
       const sh = shifts.get(doctorKey(name)) || { from: defFrom, to: defTo };
-      // The shift end is inclusive: a check-out exactly at the shift end counts, anything later is dropped.
-      if (start !== undefined && (start < sh.from || start > sh.to)) return;
-      if (end !== undefined && (end > sh.to || (start === undefined && end < sh.from))) return;
+      if (start !== undefined && (start < sh.from || start >= sh.to)) return;
       const treatment = String(getVal(r, template.treatmentCol) ?? '').replace(/[[\]]/g, '').trim();
       const cat = match(treatment);
       const minutes = cat ? cat.minutes : fallbackDur;
@@ -170,16 +158,14 @@ export function buildDoctorDaily(allRows, template, monthKey) {
         if (dk) { allDates.push(dk); const sd = dayOf(sdoc, dk); sd.skipped++; sd.flags.nocat = (sd.flags.nocat || 0) + 1; }
         return;
       }
-      const issue = timeDeviation(start, end, !!template.checkOutCol);
       const doc = ensure(name);
-      if (issue) doc.deviations++;
+      if (start === undefined) doc.deviations++;
       // Without a date the appointment cannot be placed on a day; it is only counted as a deviation.
       if (!dk) return;
       allDates.push(dk);
       if (template.branchCol) { const b = String(getVal(r, template.branchCol) ?? '').trim(); if (b) branches.add(b); }
       const day = dayOf(doc, dk);
-      day.appts.push({ minutes });
-      if (issue) day.flags[issue.type] = (day.flags[issue.type] || 0) + 1;
+      if (start === undefined) { day.skipped++; day.flags.in = (day.flags.in || 0) + 1; } else day.appts.push([start, start + minutes]);
       return;
     }
     // not an appointment: unavailability / leave row
@@ -227,7 +213,7 @@ export function buildDoctorDaily(allRows, template, monthKey) {
         T.leave++;
         return { ...base, status: 'Leave', note: day.leaveReason || 'No appointments' };
       }
-      const engaged = day.appts.reduce((n, a) => n + a.minutes, 0) + total(merge(clip(day.unav, sh.from, sh.to)));
+      const engaged = total(clip(day.appts, sh.from, sh.to)) + total(merge(clip(day.unav, sh.from, sh.to)));
       const idle = Math.max(0, shiftLen - engaged);
       T.present++; T.engaged += engaged; T.idle += idle;
       return { ...base, status: 'Present', engaged, idle, pct: shiftLen ? engaged / shiftLen : 0 };
@@ -265,7 +251,7 @@ export async function buildDoctorDailyWorkbook(rows, template, monthKey) {
   const sw = wb.addWorksheet(uname('Summary'), { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   banner(sw, sub, 9);
   sw.addRow([]);
-  const sh = sw.addRow(['Doctor', 'Shift', 'Present days', 'Leave days', 'Engaged (hh:mm)', 'Idle (hh:mm)', 'Engagement %', 'Red-flag days', 'Check-in/out deviations']);
+  const sh = sw.addRow(['Doctor', 'Shift', 'Present days', 'Leave days', 'Engaged (hh:mm)', 'Idle (hh:mm)', 'Engagement %', 'Red-flag days', 'Missing check-in']);
   styleHead(sh); sh.height = 30;
   rep.doctors.forEach(d => {
     const r = sw.addRow([d.name, `${fmtClock(d.shift.from)} - ${fmtClock(d.shift.to)}`, d.T.present, d.T.leave, frac(d.T.engaged), frac(d.T.idle), d.pct, d.T.flagged, d.deviations]);
@@ -282,8 +268,8 @@ export async function buildDoctorDailyWorkbook(rows, template, monthKey) {
     const r = sw.addRow([text]); sw.mergeCells(r.number, 1, r.number, 9); r.height = Math.max(15, Math.ceil(text.length / 130) * 13);
     Object.assign(r.getCell(1), { font: { italic: true, size: 9, ...(color ? { color: { argb: color } } : {}) }, alignment: { wrapText: true, vertical: 'top' } });
   };
-  footnote(`Engaged time = unavailable time inside the shift (leave excluded) + fixed minutes of each appointment's treatment category: ${rep.categories.map(c => `${c.name} ${c.minutes} min`).join(', ') || 'none defined'}; treatments matching no category are skipped. Engagement % = engaged time / shift time on present days.`);
-  footnote(`Leave = ${rep.autoLeave ? 'marked leave, or a working day with no appointments' : 'marked leave'}. Sundays are weekly off. Red-flag day = a day with a missed or wrong check-in / check-out, or an appointment not counted because its treatment category is missing.`);
+  footnote(`Engaged time = each appointment from its check-in time for its treatment category's minutes (${rep.categories.map(c => `${c.name} ${c.minutes} min`).join(', ') || 'none defined'}), plus unavailable time (leave excluded), inside the shift. Each appointment adds its full minutes, even with patients at the same time. Check-out times are not used; treatments matching no category are skipped. Engagement % = engaged time / shift time on present days.`);
+  footnote(`Leave = ${rep.autoLeave ? 'marked leave, or a working day with no appointments' : 'marked leave'}. Sundays are weekly off. Red-flag day = a day with an appointment not counted because its check-in time or treatment category is missing.`);
   if (rep.unmapped.length) footnote(`Skipped treatments (no category, not counted): ${rep.unmapped.map(([name, n]) => `${name} (${n})`).join(', ')}`, 'FFB71C1C');
 
   // One sheet per doctor
